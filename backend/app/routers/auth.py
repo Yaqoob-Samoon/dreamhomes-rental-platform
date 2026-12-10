@@ -22,6 +22,10 @@ router = APIRouter()
 # 1. REGISTER (OTP Generate & Send)
 @router.post("/register", response_model=schemas.UserResponse, status_code=status.HTTP_201_CREATED)
 def register(user: schemas.UserCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    # Public sign-up must never create an admin account
+    if user.role == models.UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Admin accounts cannot be created through sign-up")
+
     db_user = db.query(models.User).filter(models.User.email == user.email).first()
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
