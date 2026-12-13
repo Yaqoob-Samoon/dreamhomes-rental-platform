@@ -1,3 +1,4 @@
+import os
 from .core.cloudinary_config import configure_cloudinary
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,7 +26,8 @@ configure_cloudinary()
 # Yeh CORS middleware frontend (React) ko backend se connect hone ki ijazat dega
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"], # Tumhara React URL
+    # FRONTEND_URL can hold several comma-separated URLs (e.g. the Vercel site)
+    allow_origins=list({"http://localhost:5173", *[u.strip().rstrip("/") for u in os.getenv("FRONTEND_URL", "").split(",") if u.strip()]}),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

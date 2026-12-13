@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Send, Loader2, MessageSquare, Check, CheckCheck, Lock } from 'lucide-react';
-import api from '../api';
+import api, { WS_URL } from '../api';
 
 // Presentational helpers only — no business logic here.
 const isSameDay = (a, b) =>
@@ -55,7 +55,7 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
 
     fetchHistoryAndConnect();
 
-    const wsUrl = `ws://localhost:8000/api/chat/ws?token=${token}`;
+    const wsUrl = `${WS_URL}/api/chat/ws?token=${token}`;
     ws.current = new WebSocket(wsUrl);
 
     ws.current.onopen = () => console.log("Connected to Secure Live Chat");

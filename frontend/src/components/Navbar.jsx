@@ -14,7 +14,7 @@ import {
   ShieldAlert // ✅ Added ShieldAlert for Admin Icon
 } from "lucide-react";
 import { jwtDecode } from "jwt-decode";
-import api from "../api";
+import api, { WS_URL } from "../api";
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -52,8 +52,7 @@ const Navbar = () => {
 
       fetchNotifications();
 
-      const wsUrl = import.meta.env.VITE_WS_URL || "ws://localhost:8000";
-      const ws = new WebSocket(`${wsUrl}/api/chat/ws?token=${token}`);
+      const ws = new WebSocket(`${WS_URL}/api/chat/ws?token=${token}`);
 
       ws.onmessage = (event) => {
         const data = JSON.parse(event.data);
