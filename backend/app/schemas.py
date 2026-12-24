@@ -56,7 +56,7 @@ class PropertyBase(BaseModel):
     furnished: bool = False
 
 class PropertyCreate(PropertyBase):
-    pass
+    model_config = {"extra": "forbid"}
 
 class PropertyImageResponse(BaseModel):
     id: int
@@ -77,6 +77,8 @@ class PropertyResponse(PropertyBase):
         from_attributes = True
         
 class PropertyUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+
     title: Optional[str] = None
     property_type: Optional[str] = None
     city: Optional[str] = None
@@ -88,7 +90,6 @@ class PropertyUpdate(BaseModel):
     description: Optional[str] = None
     parking: Optional[bool] = None
     furnished: Optional[bool] = None
-    status: Optional[str] = None
 
 # --- Inquiry Schemas ---
 class InquiryCreate(BaseModel):

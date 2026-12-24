@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
 import cloudinary.uploader
 from datetime import datetime, timedelta # ✅ Added for Expiry Dates
-from .. import models, schemas
+from .. import models, schemas, property_policy as policy
+from .admin import check_admin, moderate
 from ..core.database import get_db
 from ..dependencies import get_current_user
 
@@ -21,11 +22,8 @@ router = APIRouter()
 def create_property(
     property: schemas.PropertyCreate, 
     db: Session = Depends(get_db), 
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.landlord)
 ):
-    if current_user.role != models.UserRole.LANDLORD:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only landlords can add properties")
-    
     new_property = models.Property(**property.model_dump(), landlord_id=current_user.id)
     db.add(new_property)
     db.commit()
@@ -44,9 +42,7 @@ def get_properties(
     db: Session = Depends(get_db)
 ):
     # Only fetch properties that are officially PUBLISHED
-    query = db.query(models.Property).options(joinedload(models.Property.images)).filter(
-        models.Property.status == models.PropertyStatus.PUBLISHED
-    )
+    query = policy.public_listings(db).options(joinedload(models.Property.images))
     
     # Dynamic Filtering
     if city:
@@ -65,11 +61,8 @@ def get_properties(
 @router.get("/me/managed", response_model=List[schemas.PropertyResponse])
 def get_my_managed_properties(
     db: Session = Depends(get_db), 
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.landlord)
 ):
-    if current_user.role != models.UserRole.LANDLORD:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only landlords can access this dashboard")
-    
     properties = db.query(models.Property).options(joinedload(models.Property.images)).filter(
         models.Property.landlord_id == current_user.id
     ).order_by(models.Property.created_at.desc()).all()
@@ -81,32 +74,28 @@ def get_my_favorites(
     db: Session = Depends(get_db), 
     current_user: models.User = Depends(get_current_user)
 ):
-    favorited_properties = db.query(models.Property).options(joinedload(models.Property.images)).join(models.Favorite).filter(
+    favorited_properties = policy.public_listings(db).options(joinedload(models.Property.images)).join(models.Favorite).filter(
         models.Favorite.user_id == current_user.id
     ).order_by(models.Favorite.created_at.desc()).all()
     
     return favorited_properties
 
+@router.get("/me/managed/{property_id}", response_model=schemas.PropertyResponse)
+def get_managed_property(listing: models.Property = Depends(policy.owned_listing)):
+    return listing
+
+
 @router.get("/{property_id}", response_model=schemas.PropertyResponse)
 def get_property(property_id: int, db: Session = Depends(get_db)):
-    property = db.query(models.Property).options(joinedload(models.Property.images)).filter(models.Property.id == property_id).first()
-    if not property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-    return property
+    return policy.require_public(db, property_id)
+
 
 @router.put("/{property_id}", response_model=schemas.PropertyResponse)
 def update_property(
-    property_id: int, 
     property_update: schemas.PropertyUpdate, 
     db: Session = Depends(get_db), 
-    current_user: models.User = Depends(get_current_user)
+    db_property: models.Property = Depends(policy.owned_listing)
 ):
-    db_property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not db_property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-    if db_property.landlord_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to modify this property")
-        
     update_data = property_update.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(db_property, key, value)
@@ -119,37 +108,25 @@ def update_property(
 def delete_property(
     property_id: int, 
     db: Session = Depends(get_db), 
-    current_user: models.User = Depends(get_current_user)
+    db_property: models.Property = Depends(policy.owned_listing)
 ):
-    db_property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not db_property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-    if db_property.landlord_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to delete this property")
-        
+    policy.protect_history(db, property_id)
     db.delete(db_property)
     db.commit()
     return None
 
 @router.post("/{property_id}/images", status_code=status.HTTP_201_CREATED)
 def upload_property_images(
-    property_id: int, 
     files: List[UploadFile] = File(...), 
     db: Session = Depends(get_db), 
-    current_user: models.User = Depends(get_current_user)
+    listing: models.Property = Depends(policy.owned_listing)
 ):
-    property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-    if property.landlord_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to modify this property")
-
     uploaded_images = []
     for file in files:
         try:
             result = cloudinary.uploader.upload(file.file, folder="dreamhomes_properties")
             image_url = result.get("secure_url")
-            new_image = models.PropertyImage(property_id=property_id, image_url=image_url)
+            new_image = models.PropertyImage(property_id=listing.id, image_url=image_url)
             db.add(new_image)
             db.commit()
             db.refresh(new_image)
@@ -161,20 +138,13 @@ def upload_property_images(
 
 @router.delete("/{property_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_property_image(
-    property_id: int, 
     image_id: int, 
     db: Session = Depends(get_db), 
-    current_user: models.User = Depends(get_current_user)
+    listing: models.Property = Depends(policy.owned_listing)
 ):
-    property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-    if property.landlord_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to modify this property")
-        
     image = db.query(models.PropertyImage).filter(
         models.PropertyImage.id == image_id,
-        models.PropertyImage.property_id == property_id
+        models.PropertyImage.property_id == listing.id
     ).first()
     
     if not image:
@@ -190,10 +160,6 @@ def toggle_favorite(
     db: Session = Depends(get_db), 
     current_user: models.User = Depends(get_current_user)
 ):
-    property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-        
     existing_fav = db.query(models.Favorite).filter(
         models.Favorite.property_id == property_id,
         models.Favorite.user_id == current_user.id
@@ -204,6 +170,7 @@ def toggle_favorite(
         db.commit()
         return {"message": "Removed from favorites", "is_favorite": False}
     else:
+        policy.require_public(db, property_id, writing=True)
         new_fav = models.Favorite(property_id=property_id, user_id=current_user.id)
         db.add(new_fav)
         db.commit()
@@ -214,15 +181,9 @@ def create_inquiry(
     property_id: int,
     inquiry: schemas.InquiryCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.tenant)
 ):
-    if current_user.role != models.UserRole.TENANT:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only tenants can send inquiries")
-        
-    property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-        
+    property = policy.require_public(db, property_id, writing=True)
     new_inquiry = models.Inquiry(
         tenant_id=current_user.id,
         landlord_id=property.landlord_id,
@@ -241,13 +202,8 @@ def create_inquiry(
 def submit_property_for_review(
     property_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db_property: models.Property = Depends(policy.owned_listing)
 ):
-    db_property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not db_property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-    if db_property.landlord_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to submit this property")
     if db_property.status != models.PropertyStatus.DRAFT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT properties can be submitted for review")
     
@@ -271,72 +227,26 @@ def submit_property_for_review(
 def approve_property(
     property_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    admin: models.User = Depends(check_admin)
 ):
-    if current_user.role != models.UserRole.ADMIN:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can approve properties")
-        
-    db_property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not db_property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-        
-    # ✅ SET PUBLISHED & 30-DAY EXPIRY
-    db_property.status = models.PropertyStatus.PUBLISHED
-    db_property.published_at = datetime.utcnow()
-    db_property.expires_at = datetime.utcnow() + timedelta(days=30)
-    
-    # Notify Landlord
-    new_notif = models.Notification(
-        user_id=db_property.landlord_id,
-        type="PROPERTY_APPROVED",
-        message=f"Congratulations! Your property '{db_property.title}' is now live and will expire in 30 days.",
-        related_id=property_id
-    )
-    db.add(new_notif)
-    
-    db.commit()
+    db_property = moderate(db, property_id, models.PropertyStatus.PUBLISHED)
     return {"message": "Property approved and published successfully", "status": db_property.status, "expires_at": db_property.expires_at}
 
 @router.put("/{property_id}/reject", status_code=status.HTTP_200_OK)
 def reject_property(
     property_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    admin: models.User = Depends(check_admin)
 ):
-    if current_user.role != models.UserRole.ADMIN:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can reject properties")
-        
-    db_property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not db_property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-        
-    db_property.status = models.PropertyStatus.REJECTED
-    
-    # Notify Landlord
-    new_notif = models.Notification(
-        user_id=db_property.landlord_id,
-        type="PROPERTY_REJECTED",
-        message=f"Your property '{db_property.title}' was rejected by the admin. Please update the details.",
-        related_id=property_id
-    )
-    db.add(new_notif)
-    
-    db.commit()
+    db_property = moderate(db, property_id, models.PropertyStatus.REJECTED)
     return {"message": "Property rejected", "status": db_property.status}
 
 # ✅ NAYA ENDPOINT: RENEW LISTING (Landlord Only)
 @router.put("/{property_id}/renew", status_code=status.HTTP_200_OK)
 def renew_property(
-    property_id: int,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db_property: models.Property = Depends(policy.owned_listing)
 ):
-    db_property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not db_property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-    if db_property.landlord_id != current_user.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to renew this property")
-        
     if db_property.status not in [models.PropertyStatus.PUBLISHED, models.PropertyStatus.EXPIRED]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only published or expired properties can be renewed.")
         
@@ -396,23 +306,19 @@ def predict_fair_rent(features: schemas.RentPredictionRequest):
 @router.get("/recommendations/me", response_model=List[schemas.PropertyResponse])
 def get_property_recommendations(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.tenant)
 ):
-    if current_user.role != models.UserRole.TENANT:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only tenants get recommendations")
-
     # 1. Fetch user's favorites
     favorites = db.query(models.Favorite).filter(models.Favorite.user_id == current_user.id).all()
     fav_property_ids = [f.property_id for f in favorites]
 
     # 2. Fetch all PUBLISHED properties for the AI to analyze
-    all_properties = db.query(models.Property).options(joinedload(models.Property.images)).filter(
-        models.Property.status == models.PropertyStatus.PUBLISHED
-    ).all()
+    all_properties = policy.public_listings(db).options(joinedload(models.Property.images)).all()
 
     if not all_properties:
         return []
 
+    fav_property_ids = set(fav_property_ids).intersection(p.id for p in all_properties)
     # COLD START: Agar user naya hai, toh latest properties dikhayen
     if not fav_property_ids:
         return sorted(all_properties, key=lambda x: x.created_at, reverse=True)[:6]
@@ -502,7 +408,7 @@ def ai_assistant_search(
     is_best_intent = any(w in text for w in ['behtar', 'best', 'acha', 'top', 'zabardast'])
     if is_best_intent and request.context_ids:
         # Pichli properties mein se lowest rent wali ko best consider karein (value for money)
-        best_prop = db.query(models.Property).options(joinedload(models.Property.images)).filter(
+        best_prop = policy.public_listings(db).options(joinedload(models.Property.images)).filter(
             models.Property.id.in_(request.context_ids)
         ).order_by(asc(models.Property.rent)).limit(1).all()
         
@@ -573,9 +479,7 @@ def ai_assistant_search(
         sort_by = 'luxury'
 
     # Database Query
-    query = db.query(models.Property).options(joinedload(models.Property.images)).filter(
-        models.Property.status == models.PropertyStatus.PUBLISHED
-    )
+    query = policy.public_listings(db).options(joinedload(models.Property.images))
     
     if city:
         query = query.filter(models.Property.city.ilike(f"%{city}%"))

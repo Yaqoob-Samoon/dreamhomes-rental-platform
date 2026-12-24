@@ -23,6 +23,7 @@ const formatDayLabel = (dateStr) => {
 
 const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
   const [messages, setMessages] = useState([]);
+  const [sendError, setSendError] = useState('');
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState(null);
@@ -62,6 +63,12 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
 
     ws.current.onmessage = (event) => {
       const incomingMessage = JSON.parse(event.data);
+      if (incomingMessage.type === 'property_unavailable') {
+        setSendError('This listing is unavailable for this conversation.');
+        return;
+      }
+      if (incomingMessage.sender_id !== Number(receiverId) &&
+          incomingMessage.receiver_id !== Number(receiverId)) return;
       setMessages((prev) => [...prev, incomingMessage]);
 
       if (incomingMessage.sender_id === parseInt(receiverId)) {
@@ -82,7 +89,12 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
 
   const sendMessage = (e) => {
     e.preventDefault();
-    if (!newMessage.trim() || !ws.current) return;
+    if (!newMessage.trim()) return;
+    if (ws.current?.readyState !== WebSocket.OPEN) {
+      setSendError('Chat is disconnected. Reopen the conversation to try again.');
+      return;
+    }
+    setSendError('');
 
     const messagePayload = {
       receiver_id: receiverId,
@@ -237,6 +249,7 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
 
       {/* Input */}
       <div className="p-3.5 bg-white/90 backdrop-blur-sm border-t border-[#E7E2D9]/80 shrink-0">
+        {sendError && <p role="alert" className="mb-2 text-sm text-red-600">{sendError}</p>}
         <form onSubmit={sendMessage} className="flex gap-2 items-center relative">
           <input
             type="text"

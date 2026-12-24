@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, joinedload
 from typing import List
 from .. import models, schemas
 from ..core.database import get_db
-from ..dependencies import get_current_user
+from .. import property_policy as policy
 from .notifications import create_notification  # ✅ Notification helper import kiya
 
 router = APIRouter()
@@ -13,17 +13,12 @@ async def create_review(  # ✅ Is function ko 'async' kar diya gaya hai
     property_id: int, 
     review: schemas.ReviewCreate, 
     db: Session = Depends(get_db), 
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.tenant)
 ):
-    if current_user.role != models.UserRole.TENANT:
-        raise HTTPException(status_code=403, detail="Only tenants can leave reviews.")
-    
     if not (1 <= review.rating <= 5):
         raise HTTPException(status_code=400, detail="Rating must be between 1 and 5.")
         
-    property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not property:
-        raise HTTPException(status_code=404, detail="Property not found.")
+    property = policy.require_public(db, property_id, writing=True)
 
     # Check karna ke tenant ne pehle se review toh nahi diya hua
     existing_review = db.query(models.Review).filter(
@@ -54,6 +49,7 @@ async def create_review(  # ✅ Is function ko 'async' kar diya gaya hai
 
 @router.get("/properties/{property_id}/reviews", response_model=List[schemas.ReviewResponse])
 def get_property_reviews(property_id: int, db: Session = Depends(get_db)):
+    policy.require_public(db, property_id)
     # joinedload use kiya hai taake N+1 query problem na aaye jab tenant ki details fetch hon
     reviews = db.query(models.Review).options(joinedload(models.Review.tenant)).filter(
         models.Review.property_id == property_id

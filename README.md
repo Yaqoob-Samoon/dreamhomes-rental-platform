@@ -95,6 +95,49 @@ block changes update the version and account state in the same transaction.
 Use the admin endpoint for these changes. Editing the flag directly bypasses
 version updates and the local disconnect callback.
 
+### Property permissions and visibility
+
+Public reads use the same rule for every viewer. A listing must be
+`PUBLISHED` and its UTC expiry must be later than the current time. At the
+cutoff it disappears even before the scheduled status update. For legacy
+published listings with a null expiry, keep them visible until an explicit
+date or status change. The code does not estimate expiry from creation time
+or rewrite historical data.
+
+| Operation | Before Phase 1B | Current rule |
+|---|---|---|
+| Search, recommendations, assistant search | Published status only | Public rule before ranking and pagination. Recommendations remain tenant-only. |
+| Listing details, public reviews, assistant follow-ups | Any property ID | Public rule, including IDs supplied by the client |
+| Editor and private inventory | Editor used public details, inventory filtered by owner | Landlord owner through `GET /api/properties/me/managed` or `/api/properties/me/managed/{property_id}` |
+| Edit, images, delete, submit, renew | Repeated owner ID checks, status editable | Landlord owner only. Submit drafts, renew published or expired listings. |
+| Moderation | Admin, broad status changes | Admin queue and decisions for pending listings only. Both approval paths use the existing 30-day approval behavior. |
+| Apply, inquire, post a review | Tenant and existing listing | Tenant and public listing. Approval requires the owning landlord and current availability. |
+| Favorites | Signed-in user, any listing | Public rule for adding and displaying. Existing saves can still be removed. |
+| Property chat | Signed-in sender, arbitrary property link | Start by contacting the owner of a public listing. Existing participants can continue the same owner conversation after withdrawal. |
+
+An administrator can moderate without gaining general owner edit rights.
+Other landlords cannot manage another landlord's listings. Blocked accounts
+cannot use privileged operations. Public browsing still works anonymously.
+Missing or hidden public details and reviews return 404. Protected routes
+return 401 for missing credentials and 403 for denied roles or ownership.
+Create and edit reject unrecognized fields with 422, including status,
+ownership and publication dates. Invalid lifecycle transitions return 400.
+Rejected property chat messages return a `property_unavailable` event to
+the sender without saving a message or closing an authenticated connection.
+
+**History and product assumptions.** Tenant and landlord application history
+and participant chat history remain available independently of publication.
+Deleting a listing linked to applications, reviews, inquiries or messages
+returns 409 to prevent losing or detaching records. Archiving and retention
+rules are deferred. An unavailable favorite is hidden but its link is retained.
+No new tenant-only restriction on favorites, proof-of-tenancy requirement
+for reviews, or automatic delisting of a blocked landlord's inventory is
+assumed. Generic messages without a property link retain their existing
+behavior. The API has no separate historical inquiry or review dashboard.
+
+The tests clear committed records between cases only after verifying the
+private cluster URL. Run the full suite with the smoke test command above.
+
 ### Initialize a new local development database
 
 This section is for manual development only. Skip it for smoke tests.

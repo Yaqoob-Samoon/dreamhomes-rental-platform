@@ -183,7 +183,7 @@ def test_public_review_minimizes_identity(client, account):
     tenant = account()
     owner = account("LANDLORD")
     with SessionLocal() as db:
-        listing = Property(landlord_id=owner.id, title="Review test", status="DRAFT")
+        listing = Property(landlord_id=owner.id, title="Review test", status="PUBLISHED")
         db.add(listing)
         db.flush()
         property_id = listing.id

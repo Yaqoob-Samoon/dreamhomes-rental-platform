@@ -85,3 +85,16 @@ def client(database_url, tmp_path_factory):
                 yield test_client
         finally:
             engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def isolate_records(client, database_url):
+    """Clear committed HTTP and WebSocket writes only inside the disposable cluster."""
+    from app.core.database import Base, engine
+
+    yield
+    if engine.url != database_url:
+        pytest.fail("Unexpected database during test teardown")
+    with engine.begin() as connection:
+        for table in reversed(Base.metadata.sorted_tables):
+            connection.execute(table.delete())

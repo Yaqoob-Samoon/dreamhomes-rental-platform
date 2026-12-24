@@ -21,14 +21,17 @@ const EditProperty = () => {
   const [newImageFiles, setNewImageFiles] = useState([]);
   const [imagePreviewUrls, setImagePreviewUrls] = useState([]);
   
-  const [loading, setLoading] = useState(true);
+  const [loadedId, setLoadedId] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const fetchPropertyDetails = async () => {
       try {
-        const response = await api.get(`/properties/${id}`);
+        const response = await api.get(`/properties/me/managed/${id}`);
+        if (!active) return;
         const prop = response.data;
         setFormData({
           title: prop.title, property_type: prop.property_type, city: prop.city,
@@ -36,14 +39,19 @@ const EditProperty = () => {
           bedrooms: prop.bedrooms, bathrooms: prop.bathrooms, description: prop.description,
           parking: prop.parking, furnished: prop.furnished
         });
+        setLoadError(null);
         setExistingImages(prop.images || []);
       } catch (err) {
-        setError('Failed to fetch property details.');
+        if (!active) return;
+        setLoadError(err.response?.status === 401
+          ? 'Please sign in to edit your listing.'
+          : 'This listing is unavailable or you do not have permission to edit it.');
       } finally {
-        setLoading(false);
+        if (active) setLoadedId(id);
       }
     };
     fetchPropertyDetails();
+    return () => { active = false; };
   }, [id]);
 
   const handleChange = (e) => {
@@ -98,7 +106,8 @@ const EditProperty = () => {
       
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to update property.');
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Check your listing details and try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -111,9 +120,16 @@ const EditProperty = () => {
   const sectionHeaderClass = "md:w-1/3 shrink-0";
   const sectionBodyClass = "md:w-2/3 space-y-6";
 
-  if (loading) return (
+  if (loadedId !== id) return (
     <div className="flex justify-center items-center min-h-[60vh]">
       <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+    </div>
+  );
+
+  if (loadError) return (
+    <div className="max-w-xl mx-auto py-16 text-center">
+      <p role="alert" className="text-red-600 mb-4">{loadError}</p>
+      <Link to="/dashboard" className="underline">Return to dashboard</Link>
     </div>
   );
 

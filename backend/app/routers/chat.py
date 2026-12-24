@@ -8,6 +8,7 @@ from starlette.websockets import WebSocketState
 from .. import models, schemas
 from ..core.database import SessionLocal, get_db
 from ..dependencies import authenticate, get_current_user
+from ..property_policy import can_message
 
 router = APIRouter(prefix="/chat", tags=["Live Chat"])
 IDLE_CHECK_SECONDS = 5
@@ -72,6 +73,12 @@ def save_message(token, sender_id, data):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         if not data.get("receiver_id") or not data.get("message"):
             return None
+        property_id = data.get("property_id")
+        if property_id is not None and (
+            type(property_id) is not int or type(data["receiver_id"]) is not int
+            or not can_message(db, property_id, sender_id, data["receiver_id"])
+        ):
+            return {"type": "property_unavailable"}
         message = models.Message(
             sender_id=sender_id, receiver_id=data["receiver_id"],
             property_id=data.get("property_id"), message=data["message"], is_read=False,
@@ -107,7 +114,9 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)):
                     break
                 continue
             payload = await run_in_threadpool(save_message, token, user_id, data)
-            if payload:
+            if payload and payload.get("type") == "property_unavailable":
+                await websocket.send_json(payload)
+            elif payload:
                 await manager.send_personal_message(payload, payload["receiver_id"])
                 await manager.send_personal_message(payload, user_id)
     except HTTPException:

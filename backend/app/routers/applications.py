@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 from .. import models, schemas
 from ..core.database import get_db
-from ..dependencies import get_current_user
+from .. import property_policy as policy
 from .notifications import create_notification
 from ..core.email import send_email_sync
 
@@ -15,14 +15,9 @@ async def apply_for_property(
     property_id: int,
     application: schemas.ApplicationCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.tenant)
 ):
-    if current_user.role != models.UserRole.TENANT:
-        raise HTTPException(status_code=403, detail="Only tenants can apply for properties.")
-
-    property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    if not property:
-        raise HTTPException(status_code=404, detail="Property not found.")
+    property = policy.require_public(db, property_id, writing=True)
 
     # Check karna ke kahin pehle se toh apply nahi kiya hua
     existing_app = db.query(models.RentalApplication).filter(
@@ -56,11 +51,8 @@ async def apply_for_property(
 @router.get("/me", response_model=List[schemas.ApplicationResponse])
 def get_my_applications(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.tenant)
 ):
-    if current_user.role != models.UserRole.TENANT:
-        raise HTTPException(status_code=403, detail="Only tenants can view their applications.")
-    
     apps = db.query(models.RentalApplication).filter(
         models.RentalApplication.tenant_id == current_user.id
     ).order_by(models.RentalApplication.created_at.desc()).all()
@@ -70,11 +62,8 @@ def get_my_applications(
 @router.get("/managed", response_model=List[schemas.ApplicationResponse])
 def get_received_applications(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.landlord)
 ):
-    if current_user.role != models.UserRole.LANDLORD:
-        raise HTTPException(status_code=403, detail="Only landlords can view received applications.")
-    
     apps = db.query(models.RentalApplication).filter(
         models.RentalApplication.landlord_id == current_user.id
     ).order_by(models.RentalApplication.created_at.desc()).all()
@@ -87,11 +76,8 @@ async def update_application_status(
     status_update: schemas.ApplicationUpdate,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    current_user: models.User = Depends(policy.landlord)
 ):
-    if current_user.role != models.UserRole.LANDLORD:
-        raise HTTPException(status_code=403, detail="Only landlords can update application status.")
-    
     app = db.query(models.RentalApplication).filter(models.RentalApplication.id == application_id).first()
     if not app:
         raise HTTPException(status_code=404, detail="Application not found.")
@@ -99,6 +85,10 @@ async def update_application_status(
     if app.landlord_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorized to update this application.")
         
+    if status_update.status == models.ApplicationStatus.APPROVED:
+        listing = policy.require_public(db, app.property_id, writing=True)
+        if listing.landlord_id != current_user.id:
+            raise HTTPException(403, "Only the property owner can approve an application")
     app.status = status_update.status
     
     # 1. Tenant ki details fetch karein email bhejne ke liye

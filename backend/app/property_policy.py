@@ -1,0 +1,97 @@
+"""Property access rules shared by HTTP handlers and authenticated chat."""
+from datetime import datetime
+
+from fastapi import Depends, HTTPException
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from . import models
+from .core.database import get_db
+from .dependencies import get_current_user
+
+Property = models.Property
+Status = models.PropertyStatus
+
+
+def public_filter():
+    """Match the app's naive UTC timestamps. Legacy NULL dates have no known cutoff."""
+    return (Property.status == Status.PUBLISHED) & or_(
+        Property.expires_at.is_(None), Property.expires_at > datetime.utcnow()
+    )
+
+
+def public_listings(db: Session):
+    return db.query(Property).filter(public_filter())
+
+
+def require_public(db: Session, property_id: int, *, writing=False):
+    query = public_listings(db).filter(Property.id == property_id)
+    if writing:
+        query = query.with_for_update(read=True)
+    listing = query.one_or_none()
+    if listing is None:
+        raise HTTPException(404, "Property not found or no longer available")
+    return listing
+
+
+def landlord(user: models.User = Depends(get_current_user)):
+    if user.role != models.UserRole.LANDLORD:
+        raise HTTPException(403, "Landlord access required")
+    return user
+
+
+def tenant(user: models.User = Depends(get_current_user)):
+    if user.role != models.UserRole.TENANT:
+        raise HTTPException(403, "Tenant access required")
+    return user
+
+
+def owned_listing(property_id: int, db: Session = Depends(get_db),
+                  user: models.User = Depends(landlord)):
+    listing = db.get(Property, property_id)
+    if listing is None:
+        raise HTTPException(404, "Property not found")
+    if listing.landlord_id != user.id:
+        raise HTTPException(403, "Only the listing owner can manage this property")
+    return listing
+
+
+def protect_history(db: Session, property_id: int):
+    # Serialize with new interactions taking a shared property lock.
+    locked = db.query(Property.id).filter_by(id=property_id).with_for_update().one_or_none()
+    if locked is None:
+        raise HTTPException(404, "Property not found")
+    # Deletion would cascade or detach these records under the existing ORM.
+    for record in (models.RentalApplication, models.Review, models.Inquiry, models.Message):
+        if db.query(record.id).filter(record.property_id == property_id).first() is not None:
+            raise HTTPException(409, "This listing has linked history and cannot be deleted.")
+
+
+def pending_listing(db: Session, property_id: int):
+    listing = db.query(Property).filter_by(id=property_id).with_for_update().one_or_none()
+    if listing is None:
+        raise HTTPException(404, "Property not found")
+    if listing.status != Status.PENDING_REVIEW:
+        raise HTTPException(400, "Only pending listings can be moderated")
+    return listing
+
+
+def can_message(db: Session, property_id: int, sender_id: int, receiver_id: int):
+    """An unavailable listing can only be discussed in an existing owner thread."""
+    if sender_id == receiver_id:
+        return False
+    pair = (sender_id, receiver_id)
+    row = db.query(Property.landlord_id, public_filter()).filter(
+        Property.id == property_id, Property.landlord_id.in_(pair)
+    ).with_for_update(read=True).one_or_none()
+    if row is None:
+        return False
+    owner_id, public = row
+    if public and receiver_id == owner_id:
+        return True
+    message = models.Message
+    return db.query(message.id).filter(
+        message.property_id == property_id,
+        or_((message.sender_id == sender_id) & (message.receiver_id == receiver_id),
+            (message.sender_id == receiver_id) & (message.receiver_id == sender_id)),
+    ).first() is not None

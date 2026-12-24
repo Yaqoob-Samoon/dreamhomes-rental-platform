@@ -1,10 +1,12 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
-from typing import List
+from datetime import datetime, timedelta
+from typing import List, Literal
 from pydantic import BaseModel
 from .. import models, schemas
 from ..core.database import get_db
 from ..dependencies import get_current_user
+from ..property_policy import pending_listing
 from .chat import manager
 
 # Prefix aur Tags set kar rahe hain taake Swagger UI mein alag nazar aaye
@@ -68,31 +70,35 @@ def get_pending_properties(db: Session = Depends(get_db), admin: models.User = D
 
 # Schema for updating property status
 class PropertyStatusUpdate(BaseModel):
-    status: str  # 'PUBLISHED' ya 'REJECTED'
+    status: Literal[models.PropertyStatus.PUBLISHED, models.PropertyStatus.REJECTED]
 
-# === 4. APPROVE / REJECT PROPERTY ===
+
+def moderate(db: Session, property_id: int, decision: models.PropertyStatus):
+    """Both admin APIs use the same pending-review gate and existing decisions."""
+    listing = pending_listing(db, property_id)
+    if decision == models.PropertyStatus.PUBLISHED:
+        listing.published_at = datetime.utcnow()
+        listing.expires_at = listing.published_at + timedelta(days=30)
+        event = "PROPERTY_APPROVED"
+        message = f"Congratulations! Your property '{listing.title}' is now live and will expire in 30 days."
+    elif decision == models.PropertyStatus.REJECTED:
+        event = "PROPERTY_REJECTED"
+        message = f"Your property '{listing.title}' was rejected by the admin. Please update the details."
+    else:
+        raise HTTPException(400, "Invalid moderation decision")
+    listing.status = decision
+    db.add(models.Notification(user_id=listing.landlord_id, type=event,
+                               message=message, related_id=property_id))
+    db.commit()
+    return listing
+
+
 @router.put("/properties/{property_id}/status")
 def update_property_status(
-    property_id: int, 
-    status_update: PropertyStatusUpdate, 
-    db: Session = Depends(get_db), 
-    admin: models.User = Depends(check_admin)
+    property_id: int,
+    status_update: PropertyStatusUpdate,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(check_admin),
 ):
-    property = db.query(models.Property).filter(models.Property.id == property_id).first()
-    
-    if not property:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Property not found")
-        
-    # ✅ FIX: Handle mapping string to the actual Enum
-    try:
-        new_status = models.PropertyStatus(status_update.status)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, 
-            detail=f"Invalid status provided. Use 'PUBLISHED' or 'REJECTED'."
-        )
-        
-    property.status = new_status
-    db.commit()
-    
-    return {"message": f"Property '{property.title}' has been marked as {new_status.value}."}
+    listing = moderate(db, property_id, status_update.status)
+    return {"message": f"Property '{listing.title}' has been marked as {listing.status.value}."}

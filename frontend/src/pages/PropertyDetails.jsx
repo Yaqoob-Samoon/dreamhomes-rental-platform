@@ -68,7 +68,9 @@ const PropertyDetailsContent = () => {
         setIsFavorite(isSaved);
       }
     } catch (err) {
-      setError('Failed to load property details.');
+      setError(err.response?.status === 404
+        ? 'This property is no longer available.'
+        : 'Failed to load property details.');
     } finally {
       setLoading(false);
     }

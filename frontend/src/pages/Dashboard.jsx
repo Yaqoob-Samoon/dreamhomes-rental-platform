@@ -69,7 +69,7 @@ const Dashboard = () => {
         await api.delete(`/properties/${id}`);
         setProperties(properties.filter(p => p.id !== id));
       } catch (err) {
-        alert("Failed to delete property.");
+        alert(err.response?.data?.detail || "Failed to delete property.");
         console.error(err);
       }
     }
@@ -115,7 +115,7 @@ const Dashboard = () => {
         ));
       }
     } catch (error) {
-      alert('Failed to update application status.');
+      alert(error.response?.data?.detail || 'Failed to update application status.');
     }
   };
 
