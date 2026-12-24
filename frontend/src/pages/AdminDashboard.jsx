@@ -6,6 +6,7 @@ import { Users, Home, ShieldBan, CheckCircle, XCircle, Loader2, UserCheck, Clock
 const AdminDashboard = () => {
   const [activeTab, setActiveTab] = useState('properties'); 
   const [users, setUsers] = useState([]);
+  const [updatingUser, setUpdatingUser] = useState(null);
   const [pendingProperties, setPendingProperties] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -39,10 +40,16 @@ const AdminDashboard = () => {
 
   const handleToggleBlock = async (userId) => {
     try {
-      await api.put(`/admin/users/${userId}/block`);
-      setUsers(users.map(u => u.id === userId ? { ...u, is_blocked: !u.is_blocked } : u));
+      setUpdatingUser(userId);
+      const { data } = await api.put(`/admin/users/${userId}/block`);
+      setUsers(current => current.map(user =>
+        user.id === userId ? { ...user, is_blocked: data.is_blocked } : user
+      ));
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to update user status.");
+      await fetchData();
+    } finally {
+      setUpdatingUser(null);
     }
   };
 
@@ -183,6 +190,7 @@ const AdminDashboard = () => {
                         <td className="px-6 py-4 whitespace-nowrap text-right">
                           {user.role !== 'ADMIN' && (
                             <button
+                              disabled={updatingUser !== null}
                               onClick={() => handleToggleBlock(user.id)}
                               className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${user.is_blocked ? 'bg-[#FAF8F4] border border-[#E7E2D9] text-[#1B1B18] hover:bg-slate-50' : 'bg-red-50 text-red-600 hover:bg-red-100'}`}
                             >

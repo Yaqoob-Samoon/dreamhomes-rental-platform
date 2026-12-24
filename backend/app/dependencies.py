@@ -2,29 +2,54 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
 from sqlalchemy.orm import Session
-from .core.database import get_db
-from .core.config import settings
-from . import models
 
-# URL endpoint ko match karna zaroori hai
+from . import models
+from .core.config import settings
+from .core.database import get_db
+
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+
+def account_by_email(db: Session, email: str, *, lock=False):
+    """Read the current role, block flag and session version together."""
+    query = db.query(models.User, models.SessionVersion.version).outerjoin(
+        models.SessionVersion, models.SessionVersion.user_id == models.User.id
+    ).filter(models.User.email == email)
+    if lock:
+        # Serialize chat writes against an administrator changing this account.
+        query = query.with_for_update(read=True, of=models.User)
+    return query.one_or_none()
+
+
+def require_active(user: models.User):
+    if user.is_blocked:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "ACCOUNT_BLOCKED")
+    if not user.is_verified:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "NOT_VERIFIED")
+
+
+def authenticate(token: str, db: Session, *, lock=False) -> models.User:
+    invalid = HTTPException(
+        status.HTTP_401_UNAUTHORIZED, "Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        # Yahan humne settings.SECRET_KEY aur settings.ALGORITHM use kiya hai
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        email: str = payload.get("sub")
-        if email is None:
-            raise credentials_exception
     except JWTError:
-        raise credentials_exception
-    
-    user = db.query(models.User).filter(models.User.email == email).first()
-    if user is None:
-        raise credentials_exception
+        raise invalid from None
+    email = payload.get("sub")
+    if not isinstance(email, str) or not email:
+        raise invalid
+    account = account_by_email(db, email, lock=lock)
+    if not account:
+        raise invalid
+    user, version = account
+    require_active(user)
+    # Tokens issued before versioning remain valid until the first block.
+    if payload.get("session_version", 0) != (version or 0):
+        raise invalid
     return user
+
+
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+    return authenticate(token, db)

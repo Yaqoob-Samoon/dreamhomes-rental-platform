@@ -69,6 +69,32 @@ the API, which creates tables at import time. Do not import app modules
 at test collection time. The fixture disables the scheduler, blocks SMTP
 and Cloudinary uploads, and captures registration codes in memory.
 
+### Account access and session revocation
+
+Public signup accepts `TENANT` (the default) and `LANDLORD`. Other roles
+return HTTP 422. Existing administrators retain access to the admin API.
+Only administrators can toggle a non-admin account's block status. The
+dashboard reads `is_blocked` from the admin list and from the toggle response.
+
+- Missing or invalid credentials, expired tokens and revoked sessions return
+  HTTP 401. Valid credentials for a blocked account return HTTP 403 with
+  `ACCOUNT_BLOCKED`. An unverified account still receives `NOT_VERIFIED`.
+- Blocking denies authenticated requests and closes live chat sockets.
+  The handling worker rechecks local sockets after commit. Other workers
+  check before sending or accepting messages and every five seconds while
+  idle. Established sockets close with policy code 1008.
+- Unblocking permits a fresh login after email verification. An old session
+  stays revoked even if its token has not expired. Closed sockets must
+  reconnect with the new token. Public browsing remains available.
+
+The existing startup table creation creates `session_versions` alongside
+`users`. Deployments with restricted database permissions must provision
+this table before serving requests. No user rows need backfilling. A missing
+row and a legacy token without a version both mean version zero. Admin
+block changes update the version and account state in the same transaction.
+Use the admin endpoint for these changes. Editing the flag directly bypasses
+version updates and the local disconnect callback.
+
 ### Initialize a new local development database
 
 This section is for manual development only. Skip it for smoke tests.

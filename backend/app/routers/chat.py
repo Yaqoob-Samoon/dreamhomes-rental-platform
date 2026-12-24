@@ -1,240 +1,179 @@
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status, Query, Request, HTTPException
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
-from typing import List, Dict
-from jose import jwt, JWTError
-import os
-from dotenv import load_dotenv
+from starlette.websockets import WebSocketState
 
 from .. import models, schemas
-from ..core.database import get_db
-
-# 1. .env file se secure keys load karein
-load_dotenv()
-SECRET_KEY = os.getenv("SECRET_KEY")
-ALGORITHM = os.getenv("ALGORITHM", "HS256")
+from ..core.database import SessionLocal, get_db
+from ..dependencies import authenticate, get_current_user
 
 router = APIRouter(prefix="/chat", tags=["Live Chat"])
+IDLE_CHECK_SECONDS = 5
 
-# Active WebSocket connections manager
+
+def socket_user_id(token: str) -> int:
+    # Never hold a connection or a cached ORM account across socket events.
+    with SessionLocal() as db:
+        return authenticate(token, db).id
+
+
 class ConnectionManager:
     def __init__(self):
-        # Dictionary to store active connections by user_id: {user_id: WebSocket}
-        self.active_connections: Dict[int, WebSocket] = {}
+        self.active_connections: dict[int, dict[WebSocket, str]] = {}
 
-    async def connect(self, user_id: int, websocket: WebSocket):
+    async def connect(self, user_id, websocket, token):
         await websocket.accept()
-        self.active_connections[user_id] = websocket
+        self.active_connections.setdefault(user_id, {})[websocket] = token
 
-    def disconnect(self, user_id: int):
-        if user_id in self.active_connections:
-            del self.active_connections[user_id]
+    def disconnect(self, user_id, websocket):
+        sockets = self.active_connections.get(user_id)
+        if sockets is not None:
+            sockets.pop(websocket, None)
+            if not sockets:
+                del self.active_connections[user_id]
 
-    async def send_personal_message(self, message: dict, user_id: int):
-        if user_id in self.active_connections:
-            await self.active_connections[user_id].send_json(message)
+    async def close(self, user_id, websocket):
+        self.disconnect(user_id, websocket)
+        if websocket.application_state == WebSocketState.CONNECTED:
+            try:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            except (WebSocketDisconnect, OSError):
+                pass
+
+    async def revalidate(self, user_id, message=None):
+        # Recheck each socket immediately before delivery. The set can change
+        # during the DB call, so only use sockets still registered afterward.
+        for socket, token in list(self.active_connections.get(user_id, {}).items()):
+            try:
+                authorized = await run_in_threadpool(socket_user_id, token) == user_id
+            except HTTPException:
+                authorized = False
+            if not authorized:
+                await self.close(user_id, socket)
+            elif message is not None and socket in self.active_connections.get(user_id, {}):
+                try:
+                    await socket.send_json(message)
+                except (WebSocketDisconnect, OSError):
+                    self.disconnect(user_id, socket)
+
+    async def send_personal_message(self, message, user_id):
+        await self.revalidate(user_id, message)
+
 
 manager = ConnectionManager()
 
-# 🔒 SECURE WEBSOCKET ENDPOINT (Enterprise Grade)
+
+def save_message(token, sender_id, data):
+    with SessionLocal() as db:
+        sender = authenticate(token, db, lock=True)
+        if sender.id != sender_id:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+        if not data.get("receiver_id") or not data.get("message"):
+            return None
+        message = models.Message(
+            sender_id=sender_id, receiver_id=data["receiver_id"],
+            property_id=data.get("property_id"), message=data["message"], is_read=False,
+        )
+        db.add(message)
+        db.flush()
+        payload = {
+            "id": message.id, "sender_id": sender_id, "receiver_id": message.receiver_id,
+            "property_id": message.property_id, "message": message.message,
+            "created_at": message.created_at.isoformat(), "is_read": False,
+        }
+        db.commit()
+        return payload
+
+
 @router.websocket("/ws")
-async def websocket_endpoint(
-    websocket: WebSocket, 
-    token: str = Query(...), # Token query parameter se aayega
-    db: Session = Depends(get_db)
-):
+async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)):
     try:
-        # 1. Verify Token and Extract User
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        
-        # Check numeric ID or fetch from email
-        current_user_id = payload.get("id")
-        if not current_user_id:
-            email = payload.get("sub")
-            user = db.query(models.User).filter(models.User.email == email).first()
-            if user:
-                current_user_id = user.id
-                
-        if not current_user_id:
-            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-            return
-            
-    except JWTError:
+        user_id = await run_in_threadpool(socket_user_id, token)
+    except HTTPException:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # 2. Accept Secure Connection
-    await manager.connect(current_user_id, websocket)
+    await manager.connect(user_id, websocket, token)
     try:
-        while True:
-            data = await websocket.receive_json()
-            receiver_id = data.get("receiver_id")
-            property_id = data.get("property_id")
-            message_text = data.get("message")
-
-            if not receiver_id or not message_text:
+        while websocket.application_state == WebSocketState.CONNECTED:
+            try:
+                data = await asyncio.wait_for(websocket.receive_json(), IDLE_CHECK_SECONDS)
+            except asyncio.TimeoutError:
+                # Covers expiration and blocks committed by another worker.
+                if await run_in_threadpool(socket_user_id, token) != user_id:
+                    await manager.close(user_id, websocket)
+                    break
                 continue
-
-            # Save message in database
-            new_message = models.Message(
-                sender_id=current_user_id,
-                receiver_id=receiver_id,
-                property_id=property_id,
-                message=message_text,
-                is_read=False # Naya message hamesha unread hoga
-            )
-            db.add(new_message)
-            db.commit()
-            db.refresh(new_message)
-
-            message_payload = {
-                "id": new_message.id,
-                "sender_id": current_user_id,
-                "receiver_id": receiver_id,
-                "property_id": property_id,
-                "message": message_text,
-                "created_at": new_message.created_at.isoformat(),
-                "is_read": False
-            }
-
-            # Send to receiver and echo back to sender
-            await manager.send_personal_message(message_payload, receiver_id)
-            await manager.send_personal_message(message_payload, current_user_id)
-
+            payload = await run_in_threadpool(save_message, token, user_id, data)
+            if payload:
+                await manager.send_personal_message(payload, payload["receiver_id"])
+                await manager.send_personal_message(payload, user_id)
+    except HTTPException:
+        await manager.close(user_id, websocket)
     except WebSocketDisconnect:
-        manager.disconnect(current_user_id)
+        pass
+    finally:
+        manager.disconnect(user_id, websocket)
 
-# 🔒 SECURE CHAT HISTORY API
-@router.get("/history/{receiver_id}", response_model=List[schemas.MessageResponse])
-def get_chat_history(receiver_id: int, request: Request, db: Session = Depends(get_db)):
-    # Automatically get token from Authorization header (Bearer)
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-        
-    token = auth_header.split(" ")[1]
-    
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        current_user_id = payload.get("id")
-        if not current_user_id:
-            email = payload.get("sub")
-            user = db.query(models.User).filter(models.User.email == email).first()
-            current_user_id = user.id
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
 
-    # Fetch history securely
-    messages = db.query(models.Message).filter(
+@router.get("/history/{receiver_id}", response_model=list[schemas.MessageResponse])
+def get_chat_history(receiver_id: int, current_user: models.User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    current_user_id = current_user.id
+    return db.query(models.Message).filter(
         ((models.Message.sender_id == current_user_id) & (models.Message.receiver_id == receiver_id)) |
         ((models.Message.sender_id == receiver_id) & (models.Message.receiver_id == current_user_id))
     ).order_by(models.Message.created_at.asc()).all()
-    
-    return messages
 
 
-# --- NAYE NOTIFICATION AUR READ RECEIPTS ENDPOINTS YAHAN HAIN ---
-
-# 🔔 UNREAD MESSAGES COUNT API (Notifications ke liye)
 @router.get("/notifications/unread")
-def get_unread_count(request: Request, db: Session = Depends(get_db)):
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        return {"unread_count": 0}
-    
-    token = auth_header.split(" ")[1]
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        email = payload.get("sub")
-        user = db.query(models.User).filter(models.User.email == email).first()
-        
-        if not user:
-            return {"unread_count": 0}
-            
-        # Check how many messages sent TO this user are unread
-        count = db.query(models.Message).filter(
-            models.Message.receiver_id == user.id,
-            models.Message.is_read == False
-        ).count()
-        
-        return {"unread_count": count}
-    except JWTError:
-        return {"unread_count": 0}
+def get_unread_count(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    count = db.query(models.Message).filter_by(receiver_id=current_user.id, is_read=False).count()
+    return {"unread_count": count}
 
-# 👁️ MARK MESSAGES AS READ API (Chat open hone par call hogi)
+
 @router.put("/mark-read/{sender_id}")
-def mark_messages_read(sender_id: int, request: Request, db: Session = Depends(get_db)):
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-        
-    token = auth_header.split(" ")[1]
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        email = payload.get("sub")
-        current_user = db.query(models.User).filter(models.User.email == email).first()
-        
-        if not current_user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-            
-        # Update all unread messages from this specific sender to 'read'
-        db.query(models.Message).filter(
-            models.Message.receiver_id == current_user.id,
-            models.Message.sender_id == sender_id,
-            models.Message.is_read == False
-        ).update({"is_read": True})
-        
-        db.commit()
-        return {"status": "success"}
-        
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+def mark_messages_read(sender_id: int, current_user: models.User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    db.query(models.Message).filter_by(
+        receiver_id=current_user.id, sender_id=sender_id, is_read=False,
+    ).update({"is_read": True})
+    db.commit()
+    return {"status": "success"}
 
-# 📥 GET INBOX CONVERSATIONS API (Sidebar ke liye)
+
 @router.get("/inbox")
-def get_inbox(request: Request, db: Session = Depends(get_db)):
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-        
-    token = auth_header.split(" ")[1]
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        email = payload.get("sub")
-        current_user = db.query(models.User).filter(models.User.email == email).first()
-        
-        if not current_user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+def get_inbox(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # Get all messages sent or received by current user
+    messages = db.query(models.Message).filter(
+        (models.Message.sender_id == current_user.id) |
+        (models.Message.receiver_id == current_user.id)
+    ).order_by(models.Message.created_at.desc()).all()
 
-        # Get all messages sent or received by current user
-        messages = db.query(models.Message).filter(
-            (models.Message.sender_id == current_user.id) |
-            (models.Message.receiver_id == current_user.id)
-        ).order_by(models.Message.created_at.desc()).all()
+    conversations = {}
+    for msg in messages:
+        # Determine the other user in the conversation
+        other_user_id = msg.receiver_id if msg.sender_id == current_user.id else msg.sender_id
 
-        conversations = {}
-        for msg in messages:
-            # Determine the other user in the conversation
-            other_user_id = msg.receiver_id if msg.sender_id == current_user.id else msg.sender_id
-            
-            # Keep only the latest message per user
-            if other_user_id not in conversations:
-                other_user = db.query(models.User).filter(models.User.id == other_user_id).first()
-                
-                # Count unread messages from this specific user
-                unread = db.query(models.Message).filter(
-                    models.Message.sender_id == other_user_id,
-                    models.Message.receiver_id == current_user.id,
-                    models.Message.is_read == False
-                ).count()
+        # Keep only the latest message per user
+        if other_user_id not in conversations:
+            other_user = db.query(models.User).filter(models.User.id == other_user_id).first()
 
-                conversations[other_user_id] = {
-                    "other_user_id": other_user_id,
-                    "other_user_name": other_user.name if other_user else "Unknown User",
-                    "last_message": msg.message,
-                    "property_id": msg.property_id,
-                    "unread_count": unread
-                }
+            # Count unread messages from this specific user
+            unread = db.query(models.Message).filter(
+                models.Message.sender_id == other_user_id,
+                models.Message.receiver_id == current_user.id,
+                models.Message.is_read == False
+            ).count()
 
-        return list(conversations.values())
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+            conversations[other_user_id] = {
+                "other_user_id": other_user_id,
+                "other_user_name": other_user.name if other_user else "Unknown User",
+                "last_message": msg.message,
+                "property_id": msg.property_id,
+                "unread_count": unread
+            }
+
+    return list(conversations.values())

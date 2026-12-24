@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr
-from typing import Optional, List
+from typing import Literal, Optional, List
 from datetime import datetime
 from .models import UserRole, ApplicationStatus 
 
@@ -9,7 +9,7 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str
     phone: Optional[str] = None
-    role: UserRole = UserRole.TENANT
+    role: Literal[UserRole.TENANT, UserRole.LANDLORD] = UserRole.TENANT
 
 class UserResponse(BaseModel):
     id: int
@@ -22,6 +22,16 @@ class UserResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+class AdminUserResponse(UserResponse):
+    is_blocked: bool
+
+
+class PublicReviewer(BaseModel):
+    name: str
+
+    model_config = {"from_attributes": True}
+
 
 # Token Schemas
 class Token(BaseModel):
@@ -144,7 +154,7 @@ class ReviewResponse(BaseModel):
     rating: int
     comment: str
     created_at: datetime
-    tenant: UserResponse # Tenant ki details (naam) dikhane ke liye
+    tenant: PublicReviewer
 
     class Config:
         from_attributes = True

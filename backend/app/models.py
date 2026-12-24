@@ -53,6 +53,14 @@ class User(Base):
     applications_received = relationship("RentalApplication", foreign_keys="[RentalApplication.landlord_id]", back_populates="landlord")
     reviews_given = relationship("Review", foreign_keys="[Review.tenant_id]", back_populates="tenant")
 
+class SessionVersion(Base):
+    """Only accounts with a block history need a row."""
+    __tablename__ = "session_versions"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    version = Column(Integer, nullable=False)
+
+
 class Property(Base):
     __tablename__ = "properties"
 

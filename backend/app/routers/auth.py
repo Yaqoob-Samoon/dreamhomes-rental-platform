@@ -1,21 +1,15 @@
 import secrets
 import random
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Request
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
-from jose import jwt, JWTError
-import os
-from dotenv import load_dotenv
+from ..dependencies import account_by_email, get_current_user, require_active
 
 from .. import models, schemas
 from ..core.database import get_db
 from ..core.security import get_password_hash, verify_password, create_access_token
 from ..core.email import send_otp_email, send_reset_password_email
-
-load_dotenv()
-SECRET_KEY = os.getenv("SECRET_KEY")
-ALGORITHM = os.getenv("ALGORITHM", "HS256")
 
 router = APIRouter()
 
@@ -90,47 +84,26 @@ def resend_otp(request: schemas.OTPResendRequest, background_tasks: BackgroundTa
 # 4. LOGIN (Strict Verification Check)
 @router.post("/login", response_model=schemas.Token)
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == form_data.username).first()
-    if not user or not verify_password(form_data.password, user.password_hash):
+    account = account_by_email(db, form_data.username)
+    if not account or not verify_password(form_data.password, account[0].password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
         
-    if not user.is_verified:
-        # Returning a specific 403 error so frontend knows to redirect to OTP screen
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="NOT_VERIFIED" 
-        )
-    
-    access_token = create_access_token(data={"sub": user.email, "role": user.role.value})
+    user, version = account
+    require_active(user)
+    access_token = create_access_token(data={
+        "sub": user.email, "role": user.role.value, "session_version": version or 0,
+    })
     return {"access_token": access_token, "token_type": "bearer"}
 
-# 5. CURRENT USER INFO
+
 @router.get("/users/me", response_model=schemas.UserResponse)
-def get_current_user_info(request: Request, db: Session = Depends(get_db)):
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-    
-    token = auth_header.split(" ")[1]
-    
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        email = payload.get("sub")
-        if not email:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-            
-        user = db.query(models.User).filter(models.User.email == email).first()
-        if not user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-            
-        return user
-        
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+def get_current_user_info(user: models.User = Depends(get_current_user)):
+    return user
+
 
 # === FORGOT & RESET PASSWORD ENDPOINTS ===
 
