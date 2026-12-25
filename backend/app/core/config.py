@@ -1,5 +1,22 @@
-from pydantic_settings import BaseSettings
-from pydantic import ConfigDict, PositiveInt
+import re
+from typing import Annotated
+
+from pydantic import AfterValidator, AnyHttpUrl, ConfigDict, PositiveInt, field_validator
+from pydantic_settings import BaseSettings, NoDecode
+
+
+def validate_origin(value: str) -> str:
+    value = value.strip()
+    if not re.fullmatch(r"https?://(?:[a-zA-Z0-9.-]+|\[::1\])(?::[0-9]+)?/?", value):
+        raise ValueError("Expected a single HTTP(S) origin without credentials or paths")
+    url = AnyHttpUrl(value)
+    if url.scheme == "http" and url.host not in {"localhost", "127.0.0.1", "[::1]"}:
+        raise ValueError("Use HTTPS outside local development")
+    return str(url).rstrip("/")
+
+
+Origin = Annotated[str, AfterValidator(validate_origin)]
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "DreamHomes API"
@@ -33,9 +50,15 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
     SMTP_PASS: str = ""
-    FRONTEND_URL: str = "http://localhost:5173"
+    FRONTEND_URL: Origin = "http://localhost:5173"
+    CORS_ORIGINS: Annotated[list[Origin], NoDecode] = ["http://localhost:5173"]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def parse_origins(cls, value):
+        return value.split(",") if isinstance(value, str) else value
     
     # extra="ignore" add kiya gaya hai taake kisi bhi extra .env variable se server crash na ho
-    model_config = ConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = ConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True)
 
 settings = Settings()

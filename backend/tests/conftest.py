@@ -55,7 +55,8 @@ def client(database_url, tmp_path_factory):
         patch.chdir(tmp_path_factory.mktemp("settings"))
         patch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
         for key in list(os.environ):
-            if key.upper().startswith(("PG", "SMTP_", "CLOUDINARY_", "DATABASE_URL")):
+            if key.upper().startswith(("PG", "SMTP_", "CLOUDINARY_", "DATABASE_URL",
+                                       "FRONTEND_URL", "CORS_ORIGINS")):
                 patch.delenv(key)
         patch.setenv("DATABASE_URL", str(database_url))
         patch.setenv("SECRET_KEY", secrets.token_urlsafe(32))

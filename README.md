@@ -396,10 +396,29 @@ npm run lint
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173), the origin allowed by
-the backend. The optional `frontend/.env.example` documents the navbar
-WebSocket setting. The Axios client and chat window still use local
-addresses directly. Never put credentials in browser environment variables.
+Open [http://localhost:5173](http://localhost:5173). Local development
+works without any URL settings. The default API is at `http://127.0.0.1:8000`
+and both chat and notifications use `ws://127.0.0.1:8000`.
+
+### Deployment URLs
+
+Keep Python on 3.11 and use the pinned dependencies. Configure these values
+as origins without paths, credentials, queries or fragments. The application
+adds the API and WebSocket paths. Use HTTPS and WSS outside local development.
+
+| Where | Variable | Example | Purpose |
+| --- | --- | --- | --- |
+| Backend | `FRONTEND_URL` | `https://homes.example.com` | Single trusted origin for password reset links |
+| Backend | `CORS_ORIGINS` | `https://homes.example.com,https://admin.example.com` | Exact browser origins, replacing the local default |
+| Frontend | `VITE_API_URL` | `https://api.example.com` | API origin for the production build |
+| Frontend | `VITE_WS_URL` | `wss://chat.example.com` | Optional separate WebSocket origin, otherwise derived from the API |
+
+Include the reset site in the browser allowlist if it calls the API. Neither
+setting changes the other. Never put secrets in Vite settings. Rebuild the
+frontend after changing them. Use `frontend/` as the Vercel project root so
+`vercel.json` routes deep links such as `/reset-password` to the SPA.
+Configure the backend proxy for WebSocket upgrades and redact query strings
+from access logs because socket connections carry a session token.
 
 ## 🛠️ Tech Stack
 

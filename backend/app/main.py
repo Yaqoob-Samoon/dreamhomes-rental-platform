@@ -3,6 +3,7 @@ import logging
 from fastapi.exceptions import RequestValidationError
 from .core.rate_limits import purge_expired_attempts
 from .core.privacy import PrivacyMiddleware, redact_query, validation_error
+from .core.config import settings
 from .core.cloudinary_config import configure_cloudinary
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -36,7 +37,7 @@ app.add_middleware(PrivacyMiddleware)
 # Yeh CORS middleware frontend (React) ko backend se connect hone ki ijazat dega
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"], # Tumhara React URL
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     expose_headers=["Retry-After"],
     allow_methods=["*"],

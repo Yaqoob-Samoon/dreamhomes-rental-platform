@@ -4,6 +4,8 @@ from email.message import EmailMessage
 import os
 from dotenv import load_dotenv
 
+from .config import settings
+
 # ✅ NAYA: Ensure environment variables are loaded
 load_dotenv()
 
@@ -39,8 +41,7 @@ def send_otp_email(to_email: str, otp: str):
     send_email_sync(to_email, subject, body)
 
 def send_reset_password_email(to_email: str, token: str):
-    frontend_url = os.getenv("FRONTEND_URL", "http://localhost:5173")
-    reset_link = f"{frontend_url}/reset-password?token={token}"
+    reset_link = f"{settings.FRONTEND_URL}/reset-password?token={token}"
     subject = "Reset your DreamHomes Password"
     body = f"You requested a password reset.\n\nClick the link below to set a new password:\n{reset_link}\n\nThis link will expire in 1 hour."
     send_email_sync(to_email, subject, body)

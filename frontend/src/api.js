@@ -1,8 +1,15 @@
 import axios from 'axios';
 import { clearSession } from './auth/session';
+import { resolveEndpoints } from './endpoints';
+
+const { API_URL, WS_URL } = resolveEndpoints({
+  VITE_API_URL: import.meta.env.VITE_API_URL,
+  VITE_WS_URL: import.meta.env.VITE_WS_URL,
+});
+export { WS_URL };
 
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/api',
+  baseURL: `${API_URL}/api`,
 });
 
 api.interceptors.request.use(config => {
