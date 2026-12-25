@@ -27,9 +27,10 @@ def create_property(
 ):
     new_property = models.Property(**property.model_dump(), landlord_id=current_user.id)
     db.add(new_property)
+    db.flush()
+    result = policy.managed_view(new_property)
     db.commit()
-    db.refresh(new_property)
-    return new_property
+    return result
 
 @router.get("/", response_model=List[schemas.PublicPropertyResponse])
 def get_properties(
@@ -65,7 +66,7 @@ def get_my_managed_properties(
     current_user: models.User = Depends(policy.landlord)
 ):
     properties = db.query(models.Property).options(joinedload(models.Property.images)).filter(
-        models.Property.landlord_id == current_user.id
+        policy.complete_filter(), models.Property.landlord_id == current_user.id
     ).order_by(models.Property.created_at.desc()).all()
     
     return properties
@@ -83,7 +84,7 @@ def get_my_favorites(
 
 @router.get("/me/managed/{property_id}", response_model=schemas.ManagedPropertyResponse)
 def get_managed_property(listing: models.Property = Depends(policy.owned_listing)):
-    return listing
+    return policy.managed_view(listing)
 
 
 @router.get("/{property_id}", response_model=schemas.PublicPropertyResponse)
@@ -97,13 +98,14 @@ def update_property(
     db: Session = Depends(get_db), 
     db_property: models.Property = Depends(policy.owned_listing)
 ):
-    update_data = property_update.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
+    for key, value in property_update.items():
         setattr(db_property, key, value)
-        
+
+    db.flush()
+    result = policy.managed_view(db_property)
     db.commit()
-    db.refresh(db_property)
-    return db_property
+    return result
+
 
 @router.delete("/{property_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_property(
@@ -127,6 +129,8 @@ def upload_property_images(
         try:
             result = cloudinary.uploader.upload(file.file, folder="dreamhomes_properties")
             image_url = result.get("secure_url")
+            if not isinstance(image_url, str) or not image_url:
+                raise ValueError("Missing upload URL")
             new_image = models.PropertyImage(property_id=listing.id, image_url=image_url)
             db.add(new_image)
             db.commit()
@@ -209,6 +213,7 @@ def submit_property_for_review(
     if db_property.status != models.PropertyStatus.DRAFT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT properties can be submitted for review")
     
+    policy.managed_view(db_property)
     db_property.status = models.PropertyStatus.PENDING_REVIEW
     
     # Notify all admins
@@ -252,6 +257,7 @@ def renew_property(
     if db_property.status not in [models.PropertyStatus.PUBLISHED, models.PropertyStatus.EXPIRED]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only published or expired properties can be renewed.")
         
+    policy.managed_view(db_property)
     # Renew for another 30 days
     db_property.status = models.PropertyStatus.PUBLISHED
     db_property.expires_at = datetime.utcnow() + timedelta(days=30)

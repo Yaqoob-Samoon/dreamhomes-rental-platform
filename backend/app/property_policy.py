@@ -1,11 +1,13 @@
 """Property access rules shared by HTTP handlers and authenticated chat."""
 from datetime import datetime
+from sys import float_info
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import or_
+from pydantic import ValidationError
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
-from . import models
+from . import models, schemas
 from .core.database import get_db
 from .dependencies import get_current_user
 
@@ -13,9 +15,28 @@ Property = models.Property
 Status = models.PropertyStatus
 
 
+def complete_filter():
+    """Exclude incomplete legacy rows before sorting, pagination and ranking."""
+    required = (*schemas.ListingFields.model_fields, "created_at", "updated_at")
+    return and_(
+        *(getattr(Property, field).is_not(None) for field in required),
+        Property.rent.between(-float_info.max, float_info.max),
+        Property.area.between(-float_info.max, float_info.max),
+        ~Property.images.any(models.PropertyImage.image_url.is_(None)),
+    )
+
+
+def managed_view(listing):
+    """Validate after authorization, including proposed repairs before commit."""
+    try:
+        return schemas.ManagedPropertyResponse.model_validate(listing)
+    except ValidationError:
+        raise HTTPException(409, "Listing is incomplete and requires repair.") from None
+
+
 def public_filter():
     """Match the app's naive UTC timestamps. Legacy NULL dates have no known cutoff."""
-    return (Property.status == Status.PUBLISHED) & or_(
+    return complete_filter() & (Property.status == Status.PUBLISHED) & or_(
         Property.expires_at.is_(None), Property.expires_at > datetime.utcnow()
     )
 
@@ -73,6 +94,7 @@ def pending_listing(db: Session, property_id: int):
         raise HTTPException(404, "Property not found")
     if listing.status != Status.PENDING_REVIEW:
         raise HTTPException(400, "Only pending listings can be moderated")
+    managed_view(listing)
     return listing
 
 

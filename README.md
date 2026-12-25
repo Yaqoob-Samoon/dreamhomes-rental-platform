@@ -228,6 +228,39 @@ behavior. The API has no separate historical inquiry or review dashboard.
 The tests clear committed records between cases only after verifying the
 private cluster URL. Run the full suite with the smoke test command above.
 
+### Property integrity and legacy repair (Phase 1E)
+
+The owner update endpoint accepts any subset of the eleven editable listing
+fields. Omitted values stay unchanged. Explicit nulls return 422. Publication
+and expiry dates remain nullable and server-managed. Creation and updates
+validate the complete managed response before committing.
+
+No schema change or backfill is required. Incomplete listings stay stored,
+including their history and status. They are excluded from discovery, owner
+inventory and moderation queues before pagination. Public detail returns 404.
+Authorized owner detail and edits that leave the record incomplete return
+409. Existing application and conversation history remains accessible.
+
+Use this read-only PostgreSQL check to identify affected listing IDs:
+
+```sql
+SELECT p.id FROM properties AS p
+WHERE num_nulls(p.landlord_id, p.status, p.title, p.description, p.property_type,
+                p.location, p.city, p.rent, p.bedrooms, p.bathrooms, p.area,
+                p.parking, p.furnished, p.created_at, p.updated_at) > 0
+   OR p.rent::text IN ('Infinity', '-Infinity', 'NaN')
+   OR p.area::text IN ('Infinity', '-Infinity', 'NaN')
+   OR EXISTS (SELECT 1 FROM property_images AS i
+              WHERE i.property_id = p.id AND i.image_url IS NULL);
+```
+
+With verified source data, the owner can supply all missing editable values
+in one `PUT /api/properties/{id}`. Escalate missing ownership, status,
+timestamps or image references for manual reconciliation against trusted
+records. Do not invent values. Recheck the IDs after repair. A still-published,
+unexpired listing can become visible immediately. Direct database writes
+bypass API validation.
+
 ### Response privacy and media (Phase 1C)
 
 Access checks select the records. Response models independently limit the

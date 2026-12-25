@@ -1,5 +1,6 @@
-from pydantic import BaseModel, ConfigDict, EmailStr
-from typing import Literal, Optional
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, FiniteFloat, with_config
+from typing_extensions import TypedDict
+from typing import Annotated, Literal, Optional
 from datetime import datetime
 from .models import UserRole, ApplicationStatus
 
@@ -49,16 +50,20 @@ class TokenData(BaseModel):
     email: Optional[str] = None
 
 # --- Property Schemas ---
+# Match PostgreSQL INTEGER and JSON-serializable floating point values.
+PropertyCount = Annotated[int, Field(ge=-(2**31), lt=2**31)]
+
+
 class PropertyBase(BaseModel):
     title: str
     description: str
     property_type: str
     location: str
     city: str
-    rent: float
-    bedrooms: int
-    bathrooms: int
-    area: float
+    rent: FiniteFloat
+    bedrooms: PropertyCount
+    bathrooms: PropertyCount
+    area: FiniteFloat
     parking: bool = False
     furnished: bool = False
 
@@ -101,20 +106,21 @@ class AssistantResponse(BaseModel):
     properties: list[PublicPropertyResponse]
 
 
-class PropertyUpdate(BaseModel):
-    model_config = {"extra": "forbid"}
+@with_config(ConfigDict(extra="forbid"))
+class PropertyUpdate(TypedDict, total=False):
+    """Keys may be omitted. Every supplied value must satisfy the listing contract."""
+    title: str
+    description: str
+    property_type: str
+    location: str
+    city: str
+    rent: FiniteFloat
+    bedrooms: PropertyCount
+    bathrooms: PropertyCount
+    area: FiniteFloat
+    parking: bool
+    furnished: bool
 
-    title: Optional[str] = None
-    property_type: Optional[str] = None
-    city: Optional[str] = None
-    location: Optional[str] = None
-    rent: Optional[float] = None
-    area: Optional[float] = None
-    bedrooms: Optional[int] = None
-    bathrooms: Optional[int] = None
-    description: Optional[str] = None
-    parking: Optional[bool] = None
-    furnished: Optional[bool] = None
 
 # --- Inquiry Schemas ---
 class InquiryCreate(BaseModel):

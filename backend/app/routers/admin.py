@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from .. import models, schemas
 from ..core.database import get_db
 from ..dependencies import get_current_user, revoke_sessions
-from ..property_policy import pending_listing
+from ..property_policy import complete_filter, pending_listing
 from .chat import manager
 
 # Prefix aur Tags set kar rahe hain taake Swagger UI mein alag nazar aaye
@@ -62,7 +62,7 @@ def toggle_user_block(
 def get_pending_properties(db: Session = Depends(get_db), admin: models.User = Depends(check_admin)):
     # ✅ FIX: Use models.PropertyStatus.PENDING_REVIEW and joinedload for images
     return db.query(models.Property).options(joinedload(models.Property.images)).filter(
-        models.Property.status == models.PropertyStatus.PENDING_REVIEW
+        complete_filter(), models.Property.status == models.PropertyStatus.PENDING_REVIEW
     ).order_by(models.Property.created_at.desc()).all()
 
 # Schema for updating property status
