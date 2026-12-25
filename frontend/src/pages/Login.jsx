@@ -1,5 +1,7 @@
+import { saveSession } from '../auth/session';
+import useAuthAction from '../auth/useAuthAction';
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import api from '../api';
 import { jwtDecode } from 'jwt-decode';
 import { Loader2, Mail, Lock, Home as HomeIcon, LogIn, AlertCircle } from 'lucide-react';
@@ -7,13 +9,14 @@ import { Loader2, Mail, Lock, Home as HomeIcon, LogIn, AlertCircle } from 'lucid
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
+  const action = useAuthAction();
   const [error, setError] = useState('');
   const navigate = useNavigate();
+  const { state } = useLocation();
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    setLoading(true);
+    if (!action.begin()) return;
     setError('');
 
     try {
@@ -26,22 +29,25 @@ const Login = () => {
       });
 
       const token = response.data.access_token;
-      localStorage.setItem('token', token);
       const decoded = jwtDecode(token);
+      saveSession(token);
       
       if (decoded.role === 'ADMIN') navigate('/admin');
       else if (decoded.role === 'LANDLORD') navigate('/dashboard');
       else navigate('/properties');
 
     } catch (err) {
-      // ✅ NAYA LOGIC: Agar account verify nahi hai toh OTP screen par bhejein
-      if (err.response?.status === 403 && err.response?.data?.detail === "NOT_VERIFIED") {
+      if (action.limited(err)) return;
+      const detail = err.response?.data?.detail;
+      if (err.response?.status === 403 && detail === 'NOT_VERIFIED') {
         navigate('/verify-otp', { state: { email } });
+      } else if (detail === 'ACCOUNT_BLOCKED') {
+        setError('This account is blocked. Contact support for help.');
       } else {
-        setError(err.response?.data?.detail || 'Invalid email or password.');
+        setError(err.response?.status === 401 ? 'Invalid email or password.' : 'Unable to sign in. Please try again.');
       }
     } finally {
-      setLoading(false);
+      action.finish();
     }
   };
 
@@ -59,6 +65,9 @@ const Login = () => {
           <p className="text-[#736E60] mt-1.5 text-sm">Sign in to continue to DreamHomes</p>
         </div>
         
+        {state?.passwordReset && !error && (
+          <p role="status" className="text-emerald-700 text-sm mb-4">Password updated. Sign in with your new password.</p>
+        )}
         {error && (
           <div className="relative z-10 bg-red-50 text-red-600 p-3.5 rounded-xl text-sm mb-6 border border-red-100 flex items-start gap-2 font-medium">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -82,8 +91,8 @@ const Login = () => {
             </div>
           </div>
 
-          <button type="submit" disabled={loading} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60">
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <><LogIn className="w-4 h-4" /> Sign In</>}
+          <button type="submit" disabled={action.disabled} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60">
+            {action.remaining ? `Try again in ${action.remaining}s` : action.loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <><LogIn className="w-4 h-4" /> Sign In</>}
           </button>
         </form>
 

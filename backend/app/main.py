@@ -38,6 +38,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"], # Tumhara React URL
     allow_credentials=True,
+    expose_headers=["Retry-After"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

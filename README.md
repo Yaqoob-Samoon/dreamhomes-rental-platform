@@ -165,6 +165,17 @@ dashboard reads `is_blocked` from the admin list and from the toggle response.
 - Unblocking permits a fresh login after email verification. An old session
   stays revoked even if its token has not expired. Closed sockets must
   reconnect with the new token. Public browsing remains available.
+- A successful password reset increments the session version in the same
+  transaction as the password change. Existing tokens and sockets must
+  reauthenticate. Resetting a password does not unblock an account.
+- The frontend clears an expired or rejected session and keeps public pages
+  available. A role-based 403 alone does not sign the user out.
+
+The browser reads `Retry-After` on throttled requests and successful OTP
+resends. The API exposes it to the existing allowed origin. A missing or
+malformed value uses a 60-second fallback. The timers are local to each
+mounted form. Reloading leaves server-side limits intact. Run the frontend
+countdown tests with `node --test tests/*.test.js` from `frontend/`.
 
 The existing startup table creation creates `session_versions` alongside
 `users`. Deployments with restricted database permissions must provision

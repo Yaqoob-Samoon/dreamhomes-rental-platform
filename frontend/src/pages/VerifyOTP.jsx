@@ -1,3 +1,4 @@
+import useAuthAction from '../auth/useAuthAction';
 import { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api';
@@ -9,19 +10,23 @@ const VerifyOTP = () => {
   const email = location.state?.email;
 
   const [otp, setOtp] = useState(new Array(6).fill(""));
-  const [loading, setLoading] = useState(false);
-  const [resending, setResending] = useState(false);
+  const action = useAuthAction();
+  const resend = useAuthAction();
+  const [verified, setVerified] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const inputRefs = useRef([]);
 
   useEffect(() => {
     // Agar bina email state ke is page par aaye toh login par bhej do
-    if (!email) navigate('/login');
-  }, [email, navigate]);
+    if (!email) navigate('/login', { replace: true });
+    if (!verified) return;
+    const timer = setTimeout(() => navigate('/login', { replace: true }), 1500);
+    return () => clearTimeout(timer);
+  }, [email, navigate, verified]);
 
   const handleChange = (element, index) => {
-    if (isNaN(element.value)) return;
+    if (!/^\d?$/.test(element.value)) return;
     const newOtp = [...otp];
     newOtp[index] = element.value;
     setOtp(newOtp);
@@ -40,38 +45,53 @@ const VerifyOTP = () => {
 
   const handleVerify = async (e) => {
     e.preventDefault();
+    if (verified || resend.loading || action.disabled) return;
     const otpCode = otp.join("");
     if (otpCode.length < 6) {
       setError("Please enter the complete 6-digit code.");
       return;
     }
 
-    setLoading(true);
+    if (!action.begin()) return;
+    setSuccess('');
     setError('');
     try {
       await api.post('/auth/verify-otp', { email, otp: otpCode });
       setSuccess('Verified successfully! Redirecting...');
-      setTimeout(() => navigate('/login'), 1500);
+      setVerified(true);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Invalid or expired OTP.');
-      setOtp([...otp.map(() => "")]); // Clear boxes on error
-      inputRefs.current[0].focus();
+      if (action.limited(err)) return;
+      const detail = err.response?.data?.detail;
+      if (detail === 'Invalid OTP code.') setError('Incorrect code. Enter the latest six-digit code.');
+      else if (detail === 'OTP has expired. Please request a new one.') setError('This code expired. Request a new code below.');
+      else setError('Unable to verify your email. Please try again.');
+      setOtp(Array(6).fill(''));
+      inputRefs.current[0]?.focus();
     } finally {
-      setLoading(false);
+      action.finish();
     }
   };
 
   const handleResend = async () => {
-    setResending(true);
+    if (verified || action.loading || !resend.begin()) return;
     setError('');
     setSuccess('');
     try {
-      await api.post('/auth/resend-otp', { email });
+      const response = await api.post('/auth/resend-otp', { email });
+      if (response.data.message === 'Account is already verified.') {
+        setSuccess('Already verified. Redirecting to sign in...');
+        setVerified(true);
+        return;
+      }
+      resend.wait(response);
+      setOtp(Array(6).fill(''));
+      inputRefs.current[0]?.focus();
       setSuccess('A new code has been sent to your email.');
     } catch (err) {
+      if (resend.limited(err)) return;
       setError('Failed to resend OTP. Try again later.');
     } finally {
-      setResending(false);
+      resend.finish();
     }
   };
 
@@ -98,6 +118,8 @@ const VerifyOTP = () => {
               <input
                 key={index}
                 type="text"
+                inputMode="numeric"
+                aria-label={`Code digit ${index + 1}`}
                 maxLength="1"
                 ref={el => inputRefs.current[index] = el}
                 value={data}
@@ -108,16 +130,16 @@ const VerifyOTP = () => {
             ))}
           </div>
 
-          <button type="submit" disabled={loading} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60 mb-6">
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Verify Account'}
+          <button type="submit" disabled={verified || action.disabled || resend.loading} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60 mb-6">
+            {action.remaining ? `Try again in ${action.remaining}s` : action.loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Verify Account'}
           </button>
         </form>
 
         <p className="text-sm text-[#736E60]">
           Didn't receive the code?{' '}
-          <button onClick={handleResend} disabled={resending} className="text-[#1B1B18] font-semibold underline hover:text-[#3F6652] disabled:opacity-50 inline-flex items-center gap-1">
-            {resending ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-            Resend
+          <button onClick={handleResend} disabled={verified || action.loading || resend.disabled} className="text-[#1B1B18] font-semibold underline hover:text-[#3F6652] disabled:opacity-50 inline-flex items-center gap-1">
+            {resend.loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+            {resend.remaining ? `Resend in ${resend.remaining}s` : 'Resend'}
           </button>
         </p>
 

@@ -5,7 +5,7 @@ from typing import List, Literal
 from pydantic import BaseModel
 from .. import models, schemas
 from ..core.database import get_db
-from ..dependencies import get_current_user
+from ..dependencies import get_current_user, revoke_sessions
 from ..property_policy import pending_listing
 from .chat import manager
 
@@ -47,11 +47,8 @@ def toggle_user_block(
     user.is_blocked = blocked
     # Revocation and account state change must commit together. Also invalidate
     # legacy tokens when unblocking an account blocked before versioning existed.
-    version = db.get(models.SessionVersion, user_id)
-    if version is None:
-        db.add(models.SessionVersion(user_id=user_id, version=1))
-    elif blocked:
-        version.version += 1
+    if blocked or db.get(models.SessionVersion, user_id) is None:
+        revoke_sessions(db, user_id)
     name = user.name
     db.commit()
     if blocked:

@@ -1,10 +1,11 @@
 import secrets
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
-from ..dependencies import account_by_email, get_current_user, require_active
+from ..dependencies import account_by_email, get_current_user, require_active, revoke_sessions
 
+from .chat import manager
 from .. import models, schemas
 from ..core.config import settings
 from ..core.database import get_db
@@ -76,7 +77,7 @@ def verify_otp(request: schemas.OTPVerifyRequest, db: Session = Depends(get_db))
 
 # 3. RESEND OTP
 @router.post("/resend-otp")
-def resend_otp(request: schemas.OTPResendRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def resend_otp(request: schemas.OTPResendRequest, response: Response, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     resends = AttemptWindow(db, "resend", request.email, settings.OTP_RESEND_LIMIT,
                             settings.OTP_RESEND_WINDOW_SECONDS, settings.OTP_RESEND_COOLDOWN_SECONDS)
     resends.enforce()
@@ -90,6 +91,7 @@ def resend_otp(request: schemas.OTPResendRequest, background_tasks: BackgroundTa
     new_otp = issue_otp(user)
     db.commit()
     
+    response.headers["Retry-After"] = str(resends.next_wait)
     background_tasks.add_task(send_otp_email, user.email, new_otp)
     return {"message": "A new OTP has been sent to your email."}
 
@@ -145,7 +147,7 @@ def forgot_password(request: schemas.ForgotPasswordRequest, background_tasks: Ba
 
 
 @router.post("/reset-password")
-def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(get_db)):
+def reset_password(request: schemas.ResetPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     user = db.query(models.User).filter(
         models.User.reset_password_token == request.token
     ).with_for_update().first()
@@ -158,6 +160,9 @@ def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(
     user.password_hash = get_password_hash(request.new_password)
     user.reset_password_token = None
     user.reset_password_expires = None
+    user_id = user.id
+    revoke_sessions(db, user_id)
     db.commit()
+    background_tasks.add_task(manager.revalidate, user_id)
     
     return {"message": "Password has been reset successfully. You can now log in."}

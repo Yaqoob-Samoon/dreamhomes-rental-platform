@@ -44,6 +44,11 @@ class AttemptWindow:
         if recent and cooldown:
             allowed_at = max(allowed_at, recent[0] + timedelta(seconds=cooldown))
         self.retry_after = ceil((allowed_at - self.now).total_seconds())
+        # After a successful resend, the next constraint may be the hourly cap.
+        self.next_wait = cooldown
+        if len(recent) + 1 >= limit:
+            oldest = self.now if limit == 1 else recent[limit - 2]
+            self.next_wait = max(cooldown, ceil((oldest + window - self.now).total_seconds()))
 
     def enforce(self):
         if self.retry_after:

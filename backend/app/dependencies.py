@@ -34,6 +34,15 @@ def account_by_email(db: Session, email: str, *, lock=False):
     return query.one_or_none()
 
 
+def revoke_sessions(db: Session, user_id: int):
+    """Caller holds the user row lock and commits the account change together."""
+    version = db.get(models.SessionVersion, user_id)
+    if version is None:
+        db.add(models.SessionVersion(user_id=user_id, version=1))
+    else:
+        version.version += 1
+
+
 def require_active(user: models.User):
     if user.is_blocked:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "ACCOUNT_BLOCKED")

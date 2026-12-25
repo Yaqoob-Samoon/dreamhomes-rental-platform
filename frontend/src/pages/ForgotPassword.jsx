@@ -1,3 +1,4 @@
+import useAuthAction from '../auth/useAuthAction';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
@@ -5,20 +6,19 @@ import { Mail, Loader2, ArrowLeft, CheckCircle2 } from 'lucide-react';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
-  const [loading, setLoading] = useState(false);
+  const action = useAuthAction();
   const [success, setSuccess] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
+    if (!action.begin()) return;
     try {
       await api.post('/auth/forgot-password', { email });
       setSuccess(true);
     } catch (err) {
-      // Security practice: Always show success even if email doesn't exist
-      setSuccess(true);
+      if (!action.limited(err)) setSuccess(true);
     } finally {
-      setLoading(false);
+      action.finish();
     }
   };
 
@@ -51,8 +51,8 @@ const ForgotPassword = () => {
             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Email address" />
           </div>
-          <button type="submit" disabled={loading} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all duration-200 shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60">
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Send Reset Link'}
+          <button type="submit" disabled={action.disabled} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all duration-200 shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60">
+            {action.remaining ? `Try again in ${action.remaining}s` : action.loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Send Reset Link'}
           </button>
         </form>
       </div>

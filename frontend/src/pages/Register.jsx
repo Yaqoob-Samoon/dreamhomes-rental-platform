@@ -1,3 +1,4 @@
+import useAuthAction from '../auth/useAuthAction';
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../api';
@@ -12,7 +13,7 @@ const Register = () => {
     role: 'TENANT' 
   });
   const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const action = useAuthAction();
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -22,12 +23,13 @@ const Register = () => {
   const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
-    setIsLoading(true);
+    if (!action.begin()) return;
 
     try {
       await api.post('/auth/register', formData);
       navigate('/verify-otp', { state: { email: formData.email } });
     } catch (err) {
+      if (action.limited(err)) return;
       const backendError = err.response?.data?.detail;
 
       if (Array.isArray(backendError)) {
@@ -40,7 +42,7 @@ const Register = () => {
         setError('Registration failed. Please try again.');
       }
     } finally {
-      setIsLoading(false);
+      action.finish();
     }
   };
 
@@ -99,8 +101,8 @@ const Register = () => {
             </div>
           </div>
 
-          <button type="submit" disabled={isLoading} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all duration-200 shadow-sm active:scale-[0.98] flex items-center justify-center gap-2 mt-4 text-sm disabled:opacity-60 disabled:cursor-not-allowed">
-            {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <><UserPlus className="w-4 h-4" strokeWidth={2} /> Create Account</>}
+          <button type="submit" disabled={action.disabled} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all duration-200 shadow-sm active:scale-[0.98] flex items-center justify-center gap-2 mt-4 text-sm disabled:opacity-60 disabled:cursor-not-allowed">
+            {action.remaining ? `Try again in ${action.remaining}s` : action.loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <><UserPlus className="w-4 h-4" strokeWidth={2} /> Create Account</>}
           </button>
         </form>
 

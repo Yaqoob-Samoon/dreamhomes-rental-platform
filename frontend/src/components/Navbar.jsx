@@ -14,6 +14,7 @@ import {
   ShieldAlert // ✅ Added ShieldAlert for Admin Icon
 } from "lucide-react";
 import { jwtDecode } from "jwt-decode";
+import { clearSession } from "../auth/session";
 import api from "../api";
 
 const Navbar = () => {
@@ -33,7 +34,7 @@ const Navbar = () => {
     try {
       const decoded = jwtDecode(token);
       role = decoded.role;
-    } catch (e) {
+    } catch {
       console.error("Invalid token");
     }
   }
@@ -63,6 +64,9 @@ const Navbar = () => {
         }
       };
 
+      ws.onclose = event => {
+        if (event.code === 1008) clearSession(token);
+      };
       return () => ws.close();
     }
   }, [token]);
@@ -78,7 +82,7 @@ const Navbar = () => {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem("token");
+    clearSession(token);
     navigate("/login");
   };
 
