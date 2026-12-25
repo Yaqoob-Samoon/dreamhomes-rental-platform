@@ -1,6 +1,7 @@
 import logging
 
 from fastapi.exceptions import RequestValidationError
+from .core.rate_limits import purge_expired_attempts
 from .core.privacy import PrivacyMiddleware, redact_query, validation_error
 from .core.cloudinary_config import configure_cloudinary
 from fastapi import FastAPI
@@ -89,6 +90,7 @@ def start_scheduler():
     scheduler = BackgroundScheduler()
     # Testing ke liye hum isay har 1 ghante mein check karne par set kar rahe hain.
     scheduler.add_job(check_expired_properties, 'interval', hours=1) 
+    scheduler.add_job(purge_expired_attempts, 'interval', hours=1)
     scheduler.start()
 
 @app.get("/")

@@ -103,6 +103,51 @@ credential. Reissuing a credential replaces only its own previous value.
    restore the pre-upgrade backup offline before reopening writes and
    invalidate pending credentials again to avoid reviving old requests.
 
+### Authentication rate limits (Phase 1D.2)
+
+For existing Phase 1D.1 databases, verify the target database and application
+schema, then apply the additive migration from the repository root before
+starting updated workers. Use the table owner and the same connection settings
+as the preceding upgrade. Fresh databases get the table through SQLAlchemy.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 --single-transaction -f backend/migrations/002_auth_attempts.sql
+psql -X -c '\d auth_attempts'
+```
+
+The script creates a separate table and two indexes. Rerunning it preserves
+attempts. It does not change accounts or pending credentials. If using a
+separate runtime role, grant table SELECT, INSERT and DELETE plus USAGE on
+the ID sequence. Leave the table in place if rolling back the API.
+
+Settings accept positive integers. Change them consistently across workers.
+
+| Workflow | Count setting | Rolling window setting |
+|---|---|---|
+| Invalid login credentials | `LOGIN_FAILURE_LIMIT=5` | `LOGIN_WINDOW_SECONDS=900` |
+| Failed OTP verification | `OTP_FAILURE_LIMIT=5` | `OTP_WINDOW_SECONDS=600` |
+| OTP resend | `OTP_RESEND_LIMIT=5` | `OTP_RESEND_WINDOW_SECONDS=3600` |
+| Password recovery request | `RESET_REQUEST_LIMIT=3` | `RESET_REQUEST_WINDOW_SECONDS=900` |
+
+`OTP_RESEND_COOLDOWN_SECONDS=60` applies between resends. Registration
+does not consume a resend. Successful login or verification clears only
+its own failures. Resending never clears verification failures. Correct
+credentials denied by account policy do not clear or add login failures.
+Temporary limits never change account block flags or session versions.
+
+Requests over the limit receive HTTP 429 with whole seconds in `Retry-After`.
+Denied retries do not extend the wait. Password recovery always returns the
+same generic HTTP 200 for valid email inputs, including unknown addresses
+and throttled requests. Throttled requests leave existing links unchanged.
+
+Each workflow and trimmed, case-folded email maps to a keyed digest. Account
+lookup rules remain unchanged. All workers must share the same SECRET_KEY
+and PostgreSQL database with READ COMMITTED isolation. Key rotation starts
+fresh windows. Transaction advisory locks serialize each decision through
+commit, including for unknown addresses. The database supplies the time.
+The scheduler removes expired rows hourly. Limits expire even without cleanup.
+This is per-address protection. It does not limit traffic across many addresses.
+
 ### Account access and session revocation
 
 Public signup accepts `TENANT` (the default) and `LANDLORD`. Other roles

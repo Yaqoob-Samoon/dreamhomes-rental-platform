@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Float, DateTime, Enum
+from sqlalchemy import BigInteger, Index, Column, Integer, String, Boolean, ForeignKey, Float, DateTime, Enum
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
@@ -60,6 +60,16 @@ class SessionVersion(Base):
 
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     version = Column(Integer, nullable=False)
+
+
+class AuthAttempt(Base):
+    __tablename__ = "auth_attempts"
+    __table_args__ = (Index("ix_auth_attempts_bucket_time", "bucket", "occurred_at"),)
+
+    id = Column(BigInteger, primary_key=True)
+    bucket = Column(String(64), nullable=False)
+    occurred_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class Property(Base):
