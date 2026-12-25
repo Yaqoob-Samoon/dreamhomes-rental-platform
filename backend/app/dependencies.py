@@ -10,6 +10,19 @@ from .core.database import get_db
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
 
 
+optional_bearer = OAuth2PasswordBearer(tokenUrl="api/auth/login", auto_error=False)
+
+
+def optional_viewer_id(token: str | None = Depends(optional_bearer), db: Session = Depends(get_db)):
+    """Public reviews remain readable anonymously, including with a stale token."""
+    if token:
+        try:
+            return authenticate(token, db).id
+        except HTTPException:
+            pass
+    return None
+
+
 def account_by_email(db: Session, email: str, *, lock=False):
     """Read the current role, block flag and session version together."""
     query = db.query(models.User, models.SessionVersion.version).outerjoin(

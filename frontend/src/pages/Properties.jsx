@@ -33,7 +33,7 @@ const Properties = () => {
       const response = await api.get('/properties/', { params: activeFilters });
       setProperties(response.data);
     } catch (err) {
-      console.error("Failed to fetch properties", err);
+      console.error("Failed to fetch properties", err?.response?.status);
     } finally {
       setLoading(false);
     }

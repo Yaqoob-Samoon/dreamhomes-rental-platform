@@ -1,3 +1,7 @@
+import logging
+
+from fastapi.exceptions import RequestValidationError
+from .core.privacy import PrivacyMiddleware, redact_query, validation_error
 from .core.cloudinary_config import configure_cloudinary
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +25,12 @@ app = FastAPI(
 
 # App define karne ke baad call karein
 configure_cloudinary()
+
+for name in ("uvicorn.access", "uvicorn.error"):
+    logging.getLogger(name).addFilter(redact_query)
+
+app.add_exception_handler(RequestValidationError, validation_error)
+app.add_middleware(PrivacyMiddleware)
 
 # Yeh CORS middleware frontend (React) ko backend se connect hone ki ijazat dega
 app.add_middleware(
@@ -66,6 +76,10 @@ def check_expired_properties():
         if expired_props:
             db.commit()
             print(f"[{now}] System Auto-Expired {len(expired_props)} properties.")
+    except Exception as exc:
+        # APScheduler otherwise logs the full database exception.
+        logging.getLogger(__name__).error("Listing expiry failed (%s)", type(exc).__name__)
+        raise RuntimeError("Listing expiry failed") from None
     finally:
         db.close()
 

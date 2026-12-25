@@ -4,7 +4,8 @@ from .config import settings
 
 # Engine ab settings module se URL fetch kar raha hai
 engine = create_engine(
-    settings.DATABASE_URL, 
+    settings.DATABASE_URL,
+    hide_parameters=True,
     pool_pre_ping=True
 )
 

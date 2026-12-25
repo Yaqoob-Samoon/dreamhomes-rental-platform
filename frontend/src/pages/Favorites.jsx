@@ -41,7 +41,7 @@ const Favorites = () => {
       setFavorites(response.data);
     } catch (err) {
       setError('Failed to load your favorite properties.');
-      console.error(err);
+      console.error("Request failed", err?.response?.status);
     } finally {
       setLoading(false);
     }
@@ -56,7 +56,7 @@ const Favorites = () => {
       setFavorites(favorites.filter(p => p.id !== id));
     } catch (err) {
       alert("Failed to update favorites.");
-      console.error(err);
+      console.error("Request failed", err?.response?.status);
     }
   };
 

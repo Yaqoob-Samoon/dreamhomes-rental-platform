@@ -138,6 +138,49 @@ behavior. The API has no separate historical inquiry or review dashboard.
 The tests clear committed records between cases only after verifying the
 private cluster URL. Run the full suite with the smoke test command above.
 
+### Response privacy and media (Phase 1C)
+
+Access checks select the records. Response models independently limit the
+fields returned from those records. The same listing can have different
+representations depending on the route, even for its owner.
+
+| Audience and workflow | Before Phase 1C | Fields available now |
+|---|---|---|
+| Registration and profile | Both used the full self profile | Registration returns only the role. The authenticated owner sees ID, name, email, phone, role, verification and creation time. |
+| Admin user management | Self profile plus block flag | ID, name, email, role and block flag for identification and moderation |
+| Public discovery, favorites, recommendations | Shared management fields and image IDs. Assistant returned ORM objects directly. | Listing ID, title, description, type, location, city, rent, bedrooms, bathrooms, area, parking, furnished, status, landlord ID and image URLs across all discovery routes |
+| Owner editor and admin pending queue | Shared public model | Listing fields plus image IDs and creation, update, publication and expiry times |
+| Public reviews | Reviewer name and tenant ID | Review ID, property ID, rating, comment, creation time, reviewer name and viewer-specific `is_mine` |
+| Applicant and receiving landlord | Application with both account IDs | Application and property IDs, move-in date, occupants, message, status and timestamps, including historical records |
+| Chat participants | Unmodeled inbox and inconsistent read flag | Inbox has peer ID and name, latest message, property ID and unread count. History and live messages include message and participant IDs, property ID, text, creation time and read flag. |
+| Notification recipient | Recipient ID in HTTP and double-encoded push without time | ID, type, message, related ID, read flag and creation time. One JSON event wraps the same object under `notification`. |
+
+There is no public account directory. The UI needs `landlord_id` for chat
+routing and self-contact prevention. It can link listings to one account.
+An opaque contact handle would require a separate routing decision. Keep
+contact in chat and inquiries. Any release of phone or email to another
+party needs a consent policy. Review names and free text can identify
+people. Display aliases, address precision and content moderation remain
+product decisions. Missing or unusable authentication on public review
+reads gives the anonymous view. Only the server decides review eligibility.
+
+**Media.** Treat Cloudinary listing uploads as public, including draft
+uploads. The API stores the returned HTTPS URL. Anyone with a working URL
+may retain it. Hiding a listing or deleting an image row does not revoke
+delivery or purge the remote asset. There is no private media workflow.
+Do not use listing uploads for IDs or application documents. Private files
+would require separate authorization, delivery and retention policies.
+External Cloudinary settings have not been changed or verified.
+
+**Diagnostics.** API responses request no storage. Validation errors retain
+location, type and a generic message. Internal failures log the route
+template and exception class. Avoid recording request bodies, credentials,
+SQL parameters or complete URLs. Login tokens still carry email, role
+and session version. WebSocket authentication still uses a query token.
+The Uvicorn filter strips queries from standard path arguments. Configure
+proxy, browser telemetry and hosting logs separately. Keep debug tracing off
+when handling real data. The API cache policy does not cover CDN images.
+
 ### Initialize a new local development database
 
 This section is for manual development only. Skip it for smoke tests.

@@ -17,8 +17,8 @@ class PropertyDetailsErrorBoundary extends Component {
     return { hasError: true };
   }
 
-  componentDidCatch(error, info) {
-    console.error('PropertyDetails crashed:', error, info);
+  componentDidCatch() {
+    console.error('PropertyDetails crashed');
   }
 
   handleRetry = () => {

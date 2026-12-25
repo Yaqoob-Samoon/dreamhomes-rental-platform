@@ -46,7 +46,7 @@ const Navbar = () => {
           setNotifications(res.data);
           setUnreadCount(res.data.filter((n) => !n.is_read).length);
         } catch (err) {
-          console.error("Failed to fetch notifications", err);
+          console.error("Failed to fetch notifications", err?.response?.status);
         }
       };
 
@@ -91,7 +91,7 @@ const Navbar = () => {
         );
         setUnreadCount((prev) => Math.max(0, prev - 1));
       } catch (err) {
-        console.error("Failed to mark as read", err);
+        console.error("Failed to mark as read", err?.response?.status);
       }
     }
     setShowNotifDropdown(false);

@@ -14,7 +14,7 @@ from ..core.email import send_otp_email, send_reset_password_email
 router = APIRouter()
 
 # 1. REGISTER (OTP Generate & Send)
-@router.post("/register", response_model=schemas.UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=schemas.RegistrationReceipt, status_code=status.HTTP_201_CREATED)
 def register(user: schemas.UserCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     db_user = db.query(models.User).filter(models.User.email == user.email).first()
     if db_user:
@@ -100,7 +100,7 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     return {"access_token": access_token, "token_type": "bearer"}
 
 
-@router.get("/users/me", response_model=schemas.UserResponse)
+@router.get("/users/me", response_model=schemas.CurrentUserResponse)
 def get_current_user_info(user: models.User = Depends(get_current_user)):
     return user
 

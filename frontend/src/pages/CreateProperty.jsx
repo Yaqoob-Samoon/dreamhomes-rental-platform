@@ -88,7 +88,7 @@ const CreateProperty = () => {
         ? `${backendError[0].loc.join('.')} : ${backendError[0].msg}` 
         : 'Failed to add property or upload images.';
       setError(errorMessage);
-      console.error(err);
+      console.error("Request failed", err?.response?.status);
     } finally {
       setIsSubmitting(false);
     }

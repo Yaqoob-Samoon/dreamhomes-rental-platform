@@ -140,7 +140,7 @@ const PropertyDetailsContent = () => {
     }
   };
 
-  const hasReviewed = reviews.some(r => r.tenant_id === currentUserId);
+  const hasReviewed = reviews.some(r => r.is_mine);
   const averageRating = reviews.length > 0
     ? (reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(1)
     : 0;
@@ -197,7 +197,7 @@ const PropertyDetailsContent = () => {
                 {property.images.slice(1, 5).map((img, index) => (
                   <button
                     type="button"
-                    key={img.id}
+                    key={img.image_url + index}
                     className="h-full cursor-pointer relative overflow-hidden"
                     onClick={() => { setCurrentImageIndex(index + 1); setShowGallery(true); }}
                     aria-label={`Open photo gallery, image ${index + 2}`}

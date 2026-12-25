@@ -48,7 +48,7 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
 
         await api.put(`/chat/mark-read/${receiverId}`);
       } catch (err) {
-        console.error("Error fetching chat data:", err);
+        console.error("Error fetching chat data:", err?.response?.status);
       } finally {
         setLoading(false);
       }
@@ -72,7 +72,7 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
       setMessages((prev) => [...prev, incomingMessage]);
 
       if (incomingMessage.sender_id === parseInt(receiverId)) {
-        api.put(`/chat/mark-read/${receiverId}`).catch(console.error);
+        api.put(`/chat/mark-read/${receiverId}`).catch(() => console.error("Failed to mark messages as read"));
       }
     };
 

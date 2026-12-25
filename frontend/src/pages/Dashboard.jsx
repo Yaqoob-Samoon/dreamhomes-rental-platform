@@ -34,8 +34,8 @@ const Dashboard = () => {
       }
       
       fetchDashboardData(decoded.role);
-    } catch (err) {
-      console.error("Invalid token", err);
+    } catch {
+      console.error("Invalid token");
       navigate('/login');
     }
   }, [navigate]);
@@ -57,7 +57,7 @@ const Dashboard = () => {
       }
     } catch (err) {
       setError('Failed to load dashboard data.');
-      console.error(err);
+      console.error("Request failed", err?.response?.status);
     } finally {
       setLoading(false);
     }
@@ -70,7 +70,7 @@ const Dashboard = () => {
         setProperties(properties.filter(p => p.id !== id));
       } catch (err) {
         alert(err.response?.data?.detail || "Failed to delete property.");
-        console.error(err);
+        console.error("Request failed", err?.response?.status);
       }
     }
   };
@@ -84,7 +84,7 @@ const Dashboard = () => {
       alert("Property submitted for review successfully!");
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to submit property.");
-      console.error(err);
+      console.error("Request failed", err?.response?.status);
     }
   };
 
@@ -95,7 +95,7 @@ const Dashboard = () => {
       fetchDashboardData('LANDLORD');
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to renew listing.");
-      console.error(err);
+      console.error("Request failed", err?.response?.status);
     }
   };
 

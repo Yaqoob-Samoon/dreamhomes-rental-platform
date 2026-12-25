@@ -26,7 +26,7 @@ const StickyActionCard = ({ property, onApply, onContact }) => {
         const res = await api.post('/properties/predict-rent', payload);
         setAiPrediction(res.data);
       } catch (error) {
-        console.error("Failed to fetch AI prediction:", error);
+        console.error("Failed to fetch AI prediction:", error?.response?.status);
       } finally {
         setLoading(false);
       }

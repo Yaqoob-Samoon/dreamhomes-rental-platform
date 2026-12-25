@@ -1,7 +1,7 @@
-from pydantic import BaseModel, EmailStr
-from typing import Literal, Optional, List
+from pydantic import BaseModel, ConfigDict, EmailStr
+from typing import Literal, Optional
 from datetime import datetime
-from .models import UserRole, ApplicationStatus 
+from .models import UserRole, ApplicationStatus
 
 # User Schemas
 class UserCreate(BaseModel):
@@ -11,26 +11,33 @@ class UserCreate(BaseModel):
     phone: Optional[str] = None
     role: Literal[UserRole.TENANT, UserRole.LANDLORD] = UserRole.TENANT
 
-class UserResponse(BaseModel):
+class ORMResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RegistrationReceipt(ORMResponse):
+    role: UserRole
+
+
+class PublicReviewer(ORMResponse):
+    name: str
+
+
+class AccountIdentity(ORMResponse):
     id: int
     name: str
     email: str
-    phone: Optional[str] = None
     role: UserRole
-    is_verified: bool  # ✅ Naya Field (Verification Badge)
+
+
+class CurrentUserResponse(AccountIdentity):
+    phone: Optional[str] = None
+    is_verified: bool
     created_at: datetime
 
-    class Config:
-        from_attributes = True
 
-class AdminUserResponse(UserResponse):
+class AdminUserResponse(AccountIdentity):
     is_blocked: bool
-
-
-class PublicReviewer(BaseModel):
-    name: str
-
-    model_config = {"from_attributes": True}
 
 
 # Token Schemas
@@ -40,7 +47,7 @@ class Token(BaseModel):
 
 class TokenData(BaseModel):
     email: Optional[str] = None
-    
+
 # --- Property Schemas ---
 class PropertyBase(BaseModel):
     title: str
@@ -58,24 +65,42 @@ class PropertyBase(BaseModel):
 class PropertyCreate(PropertyBase):
     model_config = {"extra": "forbid"}
 
-class PropertyImageResponse(BaseModel):
-    id: int
+class PublicImage(ORMResponse):
     image_url: str
 
-    class Config:
-        from_attributes = True
 
-class PropertyResponse(PropertyBase):
+class PropertyImageResponse(PublicImage):
     id: int
-    landlord_id: int
+
+
+class ImageUploadResponse(BaseModel):
+    message: str
+    images: list[PropertyImageResponse]
+
+
+class ListingFields(PropertyBase, ORMResponse):
+    id: int
+    landlord_id: int  # Chat routing only. Never serialize the landlord relationship.
     status: str
+
+
+class PublicPropertyResponse(ListingFields):
+    images: list[PublicImage]
+
+
+class ManagedPropertyResponse(ListingFields):
+    images: list[PropertyImageResponse]
     created_at: datetime
     updated_at: datetime
-    images: List[PropertyImageResponse] = []
+    published_at: datetime | None
+    expires_at: datetime | None
 
-    class Config:
-        from_attributes = True
-        
+
+class AssistantResponse(BaseModel):
+    reply: str
+    properties: list[PublicPropertyResponse]
+
+
 class PropertyUpdate(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -95,7 +120,7 @@ class PropertyUpdate(BaseModel):
 class InquiryCreate(BaseModel):
     message: str
 
-class InquiryResponse(BaseModel):
+class InquiryResponse(ORMResponse):
     id: int
     property_id: int
     tenant_id: int
@@ -104,20 +129,24 @@ class InquiryResponse(BaseModel):
     status: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 # --- Message Schemas ---
-class MessageResponse(BaseModel):
+class MessageResponse(ORMResponse):
     id: int
     sender_id: int
     receiver_id: int
     property_id: Optional[int] = None
     message: str
     created_at: datetime
+    is_read: bool
 
-    class Config:
-        from_attributes = True
+
+class ConversationResponse(BaseModel):
+    other_user_id: int
+    other_user_name: str
+    last_message: str
+    property_id: int | None
+    unread_count: int
+
 
 # --- Rental Applications ---
 class ApplicationCreate(BaseModel):
@@ -128,11 +157,9 @@ class ApplicationCreate(BaseModel):
 class ApplicationUpdate(BaseModel):
     status: ApplicationStatus
 
-class ApplicationResponse(BaseModel):
+class ApplicationResponse(ORMResponse):
     id: int
     property_id: int
-    tenant_id: int
-    landlord_id: int
     move_in_date: datetime
     occupants: int
     message: Optional[str] = None
@@ -140,39 +167,29 @@ class ApplicationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
-
 # === PHASE 4 NAYE SCHEMAS: Reviews ===
 class ReviewCreate(BaseModel):
     rating: int
     comment: str
 
-class ReviewResponse(BaseModel):
+class ReviewResponse(ORMResponse):
     id: int
     property_id: int
-    tenant_id: int
     rating: int
     comment: str
     created_at: datetime
     tenant: PublicReviewer
+    is_mine: bool = False
 
-    class Config:
-        from_attributes = True
-        
 # Naya top-level schema Notifications ke liye
-class NotificationResponse(BaseModel):
+class NotificationResponse(ORMResponse):
     id: int
-    user_id: int
     type: str
     message: str
     related_id: Optional[int] = None
     is_read: bool
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-        
 # === NAYE SCHEMAS: Password Reset ke liye ===
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
@@ -180,7 +197,7 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     token: str
     new_password: str
-    
+
 # ... (Baqi code waisa hi rahega) ...
 
 # === NAYE SCHEMAS: OTP Verification ke liye ===
@@ -190,7 +207,7 @@ class OTPVerifyRequest(BaseModel):
 
 class OTPResendRequest(BaseModel):
     email: EmailStr
-    
+
 # === AI Rent Predictor Schemas ===
 class RentPredictionRequest(BaseModel):
     city: str
@@ -204,4 +221,4 @@ class RentPredictionResponse(BaseModel):
     estimated_rent: float
     price_range_min: float
     price_range_max: float
-  
+

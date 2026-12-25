@@ -1,3 +1,4 @@
+import logging
 import smtplib
 from email.message import EmailMessage
 import os
@@ -28,9 +29,9 @@ def send_email_sync(to_email: str, subject: str, body: str):
         server.login(smtp_user, smtp_pass)
         server.send_message(msg)
         server.quit()
-        print(f"Enterprise email successfully sent to {to_email}")
+        logging.getLogger(__name__).info("Email sent")
     except Exception as e:
-        print(f"Failed to send email to {to_email}: {e}")
+        logging.getLogger(__name__).error("Email delivery failed (%s)", type(e).__name__)
 
 def send_otp_email(to_email: str, otp: str):
     subject = "Your DreamHomes Verification Code"

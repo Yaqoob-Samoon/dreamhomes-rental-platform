@@ -85,11 +85,7 @@ def save_message(token, sender_id, data):
         )
         db.add(message)
         db.flush()
-        payload = {
-            "id": message.id, "sender_id": sender_id, "receiver_id": message.receiver_id,
-            "property_id": message.property_id, "message": message.message,
-            "created_at": message.created_at.isoformat(), "is_read": False,
-        }
+        payload = schemas.MessageResponse.model_validate(message).model_dump(mode="json")
         db.commit()
         return payload
 
@@ -107,12 +103,18 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)):
         while websocket.application_state == WebSocketState.CONNECTED:
             try:
                 data = await asyncio.wait_for(websocket.receive_json(), IDLE_CHECK_SECONDS)
+            except (ValueError, KeyError):
+                await manager.close(user_id, websocket)
+                break
             except asyncio.TimeoutError:
                 # Covers expiration and blocks committed by another worker.
                 if await run_in_threadpool(socket_user_id, token) != user_id:
                     await manager.close(user_id, websocket)
                     break
                 continue
+            if not isinstance(data, dict) or not isinstance(data.get("message"), str) or type(data.get("receiver_id")) is not int:
+                await manager.close(user_id, websocket)
+                break
             payload = await run_in_threadpool(save_message, token, user_id, data)
             if payload and payload.get("type") == "property_unavailable":
                 await websocket.send_json(payload)
@@ -153,7 +155,7 @@ def mark_messages_read(sender_id: int, current_user: models.User = Depends(get_c
     return {"status": "success"}
 
 
-@router.get("/inbox")
+@router.get("/inbox", response_model=list[schemas.ConversationResponse])
 def get_inbox(current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
     # Get all messages sent or received by current user
     messages = db.query(models.Message).filter(

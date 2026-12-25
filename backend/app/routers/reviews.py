@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session, joinedload
 from typing import List
 from .. import models, schemas
 from ..core.database import get_db
+from ..dependencies import optional_viewer_id
 from .. import property_policy as policy
 from .notifications import create_notification  # ✅ Notification helper import kiya
 
@@ -45,14 +46,22 @@ async def create_review(  # ✅ Is function ko 'async' kar diya gaya hai
         msg = f"New {new_review.rating}-star review received on property #{property_id}."
         await create_notification(db, property.landlord_id, "NEW_REVIEW", msg, property_id)
 
-    return new_review
+    return review_view(new_review, current_user.id)
+
+
+def review_view(review, viewer_id):
+    return schemas.ReviewResponse.model_validate(review).model_copy(
+        update={"is_mine": viewer_id is not None and review.tenant_id == viewer_id}
+    )
+
 
 @router.get("/properties/{property_id}/reviews", response_model=List[schemas.ReviewResponse])
-def get_property_reviews(property_id: int, db: Session = Depends(get_db)):
+def get_property_reviews(property_id: int, db: Session = Depends(get_db),
+                         viewer_id: int | None = Depends(optional_viewer_id)):
     policy.require_public(db, property_id)
     # joinedload use kiya hai taake N+1 query problem na aaye jab tenant ki details fetch hon
     reviews = db.query(models.Review).options(joinedload(models.Review.tenant)).filter(
         models.Review.property_id == property_id
     ).order_by(models.Review.created_at.desc()).all()
     
-    return reviews
+    return [review_view(review, viewer_id) for review in reviews]

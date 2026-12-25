@@ -1,3 +1,4 @@
+import logging
 import joblib
 import numpy as np
 import os
@@ -18,7 +19,7 @@ from ..dependencies import get_current_user
 
 router = APIRouter()
 
-@router.post("/", response_model=schemas.PropertyResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=schemas.ManagedPropertyResponse, status_code=status.HTTP_201_CREATED)
 def create_property(
     property: schemas.PropertyCreate, 
     db: Session = Depends(get_db), 
@@ -30,7 +31,7 @@ def create_property(
     db.refresh(new_property)
     return new_property
 
-@router.get("/", response_model=List[schemas.PropertyResponse])
+@router.get("/", response_model=List[schemas.PublicPropertyResponse])
 def get_properties(
     city: Optional[str] = Query(None, description="Filter by city name"),
     bedrooms: Optional[int] = Query(None, description="Filter by exact bedroom count"),
@@ -58,7 +59,7 @@ def get_properties(
         
     return query.order_by(models.Property.created_at.desc()).offset(offset).limit(limit).all()
 
-@router.get("/me/managed", response_model=List[schemas.PropertyResponse])
+@router.get("/me/managed", response_model=List[schemas.ManagedPropertyResponse])
 def get_my_managed_properties(
     db: Session = Depends(get_db), 
     current_user: models.User = Depends(policy.landlord)
@@ -69,7 +70,7 @@ def get_my_managed_properties(
     
     return properties
 
-@router.get("/me/favorites", response_model=List[schemas.PropertyResponse])
+@router.get("/me/favorites", response_model=List[schemas.PublicPropertyResponse])
 def get_my_favorites(
     db: Session = Depends(get_db), 
     current_user: models.User = Depends(get_current_user)
@@ -80,17 +81,17 @@ def get_my_favorites(
     
     return favorited_properties
 
-@router.get("/me/managed/{property_id}", response_model=schemas.PropertyResponse)
+@router.get("/me/managed/{property_id}", response_model=schemas.ManagedPropertyResponse)
 def get_managed_property(listing: models.Property = Depends(policy.owned_listing)):
     return listing
 
 
-@router.get("/{property_id}", response_model=schemas.PropertyResponse)
+@router.get("/{property_id}", response_model=schemas.PublicPropertyResponse)
 def get_property(property_id: int, db: Session = Depends(get_db)):
     return policy.require_public(db, property_id)
 
 
-@router.put("/{property_id}", response_model=schemas.PropertyResponse)
+@router.put("/{property_id}", response_model=schemas.ManagedPropertyResponse)
 def update_property(
     property_update: schemas.PropertyUpdate, 
     db: Session = Depends(get_db), 
@@ -115,7 +116,7 @@ def delete_property(
     db.commit()
     return None
 
-@router.post("/{property_id}/images", status_code=status.HTTP_201_CREATED)
+@router.post("/{property_id}/images", response_model=schemas.ImageUploadResponse, status_code=status.HTTP_201_CREATED)
 def upload_property_images(
     files: List[UploadFile] = File(...), 
     db: Session = Depends(get_db), 
@@ -132,7 +133,8 @@ def upload_property_images(
             db.refresh(new_image)
             uploaded_images.append({"id": new_image.id, "image_url": image_url})
         except Exception as e:
-            db.rollback() 
+            db.rollback()
+            logging.getLogger(__name__).error("Image upload failed (%s)", type(e).__name__)
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to upload image")
     return {"message": "Images uploaded successfully", "images": uploaded_images}
 
@@ -265,7 +267,7 @@ try:
     ai_model = joblib.load(MODEL_PATH)
 except Exception as e:
     ai_model = None
-    print(f"Warning: AI Model not found. Please run train_model.py. Error: {e}")
+    logging.getLogger(__name__).warning("Rent model unavailable (%s)", type(e).__name__)
 
 @router.post("/predict-rent", response_model=schemas.RentPredictionResponse)
 def predict_fair_rent(features: schemas.RentPredictionRequest):
@@ -303,7 +305,7 @@ def predict_fair_rent(features: schemas.RentPredictionRequest):
     
 # === TRUE AI PROPERTY RECOMMENDATION SYSTEM (K-Nearest Neighbors) ===
 
-@router.get("/recommendations/me", response_model=List[schemas.PropertyResponse])
+@router.get("/recommendations/me", response_model=List[schemas.PublicPropertyResponse])
 def get_property_recommendations(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(policy.tenant)
@@ -397,7 +399,7 @@ class ChatRequest(BaseModel):
     message: str
     context_ids: Optional[List[int]] = []
 
-@router.post("/assistant/chat")
+@router.post("/assistant/chat", response_model=schemas.AssistantResponse)
 def ai_assistant_search(
     request: ChatRequest,
     db: Session = Depends(get_db)

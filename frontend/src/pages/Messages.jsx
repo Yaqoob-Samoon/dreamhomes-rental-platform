@@ -14,7 +14,7 @@ const Messages = () => {
         const res = await api.get('/chat/inbox');
         setConversations(res.data);
       } catch (error) {
-        console.error("Error fetching inbox", error);
+        console.error("Error fetching inbox", error?.response?.status);
       } finally {
         setLoading(false);
       }

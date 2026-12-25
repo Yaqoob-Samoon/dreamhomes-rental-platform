@@ -61,7 +61,7 @@ def toggle_user_block(
 
 
 # === 3. GET PENDING PROPERTIES ===
-@router.get("/properties/pending", response_model=List[schemas.PropertyResponse])
+@router.get("/properties/pending", response_model=List[schemas.ManagedPropertyResponse])
 def get_pending_properties(db: Session = Depends(get_db), admin: models.User = Depends(check_admin)):
     # ✅ FIX: Use models.PropertyStatus.PENDING_REVIEW and joinedload for images
     return db.query(models.Property).options(joinedload(models.Property.images)).filter(

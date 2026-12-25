@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from typing import List
-import json
+import logging
 
 from .. import models, schemas
 from ..core.database import get_db
@@ -23,22 +23,17 @@ async def create_notification(db: Session, user_id: int, type: str, message: str
     db.refresh(notif)
 
     # WebSocket Real-Time Push
-    ws_payload = json.dumps({
+    # send_json encodes the envelope once. Reuse the HTTP payload inside it.
+    ws_payload = {
         "type": "new_notification",
-        "notification": {
-            "id": notif.id,
-            "type": notif.type,
-            "message": notif.message,
-            "related_id": notif.related_id,
-            "is_read": notif.is_read
-        }
-    })
-    
+        "notification": schemas.NotificationResponse.model_validate(notif).model_dump(mode="json"),
+    }
+
     # Manager call to push event to the connected user
     try:
         await manager.send_personal_message(ws_payload, user_id)
     except Exception as e:
-        print(f"WebSocket push failed (User might be offline): {e}")
+        logging.getLogger(__name__).warning("Notification delivery failed (%s)", type(e).__name__)
 
     return notif
 

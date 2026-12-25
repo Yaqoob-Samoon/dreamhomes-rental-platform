@@ -72,7 +72,7 @@ const Home = () => {
       const response = await api.get(`/properties/?${params.toString()}`);
       setProperties(response.data);
     } catch (error) {
-      console.error("Error fetching properties:", error);
+      console.error("Error fetching properties:", error?.response?.status);
     } finally {
       setLoading(false);
     }
@@ -85,7 +85,7 @@ const Home = () => {
       const ids = response.data.map(p => p.id);
       setFavoriteIds(ids);
     } catch (err) {
-      console.error("Failed to load favorites", err);
+      console.error("Failed to load favorites", err?.response?.status);
     }
   };
 
@@ -128,7 +128,7 @@ const Home = () => {
     try {
       await api.post(`/properties/${propertyId}/favorite`);
     } catch (err) {
-      console.error("Failed to favorite property:", err);
+      console.error("Failed to favorite property:", err?.response?.status);
       // Agar error aaye toh purani state par wapas le ayen
       if (isCurrentlyFav) {
         setFavoriteIds(prev => [...prev, propertyId]);
