@@ -101,6 +101,10 @@ class ManagedPropertyResponse(ListingFields):
     expires_at: datetime | None
 
 
+class VersionedManagedPropertyResponse(ManagedPropertyResponse):
+    version: int
+
+
 class AssistantResponse(BaseModel):
     reply: str
     properties: list[PublicPropertyResponse]

@@ -1,12 +1,12 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
-from datetime import datetime, timedelta
 from typing import List, Literal
 from pydantic import BaseModel
 from .. import models, schemas
 from ..core.database import get_db
-from ..dependencies import get_current_user, revoke_sessions
-from ..property_policy import complete_filter, pending_listing, require_clear_inventory
+from ..dependencies import get_current_user, revoke_sessions, oauth2_scheme
+from ..property_policy import complete_filter, inventory_clear
+from .. import property_lifecycle as lifecycle
 from .chat import manager
 
 # Prefix aur Tags set kar rahe hain taake Swagger UI mein alag nazar aaye
@@ -58,45 +58,34 @@ def toggle_user_block(
 
 
 # === 3. GET PENDING PROPERTIES ===
-@router.get("/properties/pending", response_model=List[schemas.ManagedPropertyResponse])
-def get_pending_properties(db: Session = Depends(get_db), admin: models.User = Depends(check_admin)):
-    # ✅ FIX: Use models.PropertyStatus.PENDING_REVIEW and joinedload for images
-    return db.query(models.Property).options(joinedload(models.Property.images)).filter(
-        complete_filter(), models.Property.status == models.PropertyStatus.PENDING_REVIEW
+@router.get("/properties/pending",
+            response_model=List[schemas.VersionedManagedPropertyResponse | schemas.ManagedPropertyResponse])
+def get_pending_properties(include_version: bool = False, db: Session = Depends(get_db),
+                           admin: models.User = Depends(check_admin)):
+    view = schemas.VersionedManagedPropertyResponse if include_version else schemas.ManagedPropertyResponse
+    listings = db.query(models.Property).options(joinedload(models.Property.images)).filter(
+        complete_filter(), inventory_clear(), models.Property.status == models.PropertyStatus.PENDING_REVIEW
     ).order_by(models.Property.created_at.desc()).all()
+    return [view.model_validate(row) for row in listings]
+
 
 # Schema for updating property status
 class PropertyStatusUpdate(BaseModel):
     status: Literal[models.PropertyStatus.PUBLISHED, models.PropertyStatus.REJECTED]
 
 
-def moderate(db: Session, property_id: int, decision: models.PropertyStatus):
-    """Both admin APIs use the same pending-review gate and existing decisions."""
-    listing = pending_listing(db, property_id)
-    if decision == models.PropertyStatus.PUBLISHED:
-        require_clear_inventory(db, property_id)
-        listing.published_at = datetime.utcnow()
-        listing.expires_at = listing.published_at + timedelta(days=30)
-        event = "PROPERTY_APPROVED"
-        message = f"Congratulations! Your property '{listing.title}' is now live and will expire in 30 days."
-    elif decision == models.PropertyStatus.REJECTED:
-        event = "PROPERTY_REJECTED"
-        message = f"Your property '{listing.title}' was rejected by the admin. Please update the details."
-    else:
-        raise HTTPException(400, "Invalid moderation decision")
-    listing.status = decision
-    db.add(models.Notification(user_id=listing.landlord_id, type=event,
-                               message=message, related_id=property_id))
-    db.commit()
-    return listing
+def moderation_target(property_id: int, version: int | None = Query(None, ge=1),
+                      db: Session = Depends(get_db), admin: models.User = Depends(check_admin),
+                      token: str = Depends(oauth2_scheme)):
+    return lifecycle.lock_for_write(db, property_id, admin.id, token, models.UserRole.ADMIN, version)
 
 
 @router.put("/properties/{property_id}/status")
 def update_property_status(
-    property_id: int,
     status_update: PropertyStatusUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(check_admin),
+    listing: models.Property = Depends(moderation_target),
 ):
-    listing = moderate(db, property_id, status_update.status)
-    return {"message": f"Property '{listing.title}' has been marked as {listing.status.value}."}
+    result = lifecycle.moderate(db, listing, status_update.status, background_tasks)
+    return {"message": f"Property '{result.title}' has been marked as {result.status}."}

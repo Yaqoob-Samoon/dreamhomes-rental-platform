@@ -59,10 +59,12 @@ def test_valid_partial_updates_and_nullable_dates(client, world):
     assert response.status_code == 200
     assert response.json()["published_at"] is response.json()["expires_at"] is None
     after = snapshot(pid)
-    assert after == dict(before, parking=True, bedrooms=0, version=before["version"] + 1,
+    assert after == dict(before, status="PENDING_REVIEW", parking=True, bedrooms=0, version=before["version"] + 1,
                          updated_at=after["updated_at"])
     assert client.put(path, headers=owner, json={"parking": False}).json()["parking"] is False
     assert client.put(path, headers=owner, json={}).status_code == 200
+    assert client.get(path).status_code == 404
+    assert client.put(path + "/approve", headers=world.admin.headers).status_code == 200
     assert client.get(path).json()["bedrooms"] == 0
 
 
@@ -108,6 +110,8 @@ def test_incomplete_listing_isolated_and_repairable(client, world):
     repair = {"description": "Owner supplied description"}
     assert client.put(path, headers=world.other.headers, json=repair).status_code == 403
     assert client.put(path, headers=owner, json=repair).status_code == 200
+    assert client.get(path).status_code == 404
+    assert client.put(path + "/approve", headers=world.admin.headers).status_code == 200
     assert client.get(path).json()["description"] == repair["description"]
     assert ids(client.get(BASE + "/me/favorites", headers=tenant)) == {broken}
     assert ids(client.get(managed, headers=owner)) == set(world.ids.values())

@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi.exceptions import RequestValidationError
 from .core.rate_limits import purge_expired_attempts
@@ -9,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 # ✅ SessionLocal yahan import kiya gaya hai
 from .core.database import engine, Base, SessionLocal
-from . import models
+from . import models, property_lifecycle
 from .routers import auth, properties, admin, chat, applications, reviews, notifications
 
 # ✅ Naye imports APScheduler aur datetime ke liye
@@ -19,7 +21,23 @@ from datetime import datetime
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
+
+@asynccontextmanager
+async def lifespan(app):
+    scheduler = BackgroundScheduler()
+    scheduler.add_job(check_expired_properties, 'interval', hours=1,
+                      kwargs={"loop": asyncio.get_running_loop()})
+    scheduler.add_job(purge_expired_attempts, 'interval', hours=1)
+    scheduler.start()
+    try:
+        yield
+    finally:
+        if scheduler.running:
+            scheduler.shutdown()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Rental Platform API",
     description="Rental property platform with AI features",
     version="1.0.0"
@@ -54,46 +72,39 @@ app.include_router(reviews.router, prefix="/api", tags=["Reviews"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"]) 
 
 # === NAYA LOGIC: Auto-Expire Background Job ===
-def check_expired_properties():
-    db = SessionLocal()
+def expire_property(property_id, loop=None):
+    with SessionLocal.begin() as db:
+        delivery = property_lifecycle.expire_locked(db, property_id)
+    if delivery and loop is not None:
+        # APScheduler runs in a worker thread. WebSockets belong to the ASGI loop.
+        try:
+            loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(notifications.deliver_notification(*delivery)))
+        except RuntimeError:
+            logging.getLogger(__name__).warning("Expiry notification loop unavailable")
+    return delivery is not None
+
+
+def check_expired_properties(loop=None):
     try:
-        now = datetime.utcnow()
-        # Un properties ko filter karein jo PUBLISHED hain lekin time guzar chuka hai
-        expired_props = db.query(models.Property).filter(
-            models.Property.status == models.PropertyStatus.PUBLISHED,
-            models.Property.expires_at <= now
-        ).all()
+        with SessionLocal() as db:
+            candidates = db.query(models.Property.id).filter(
+                models.Property.status == models.PropertyStatus.PUBLISHED,
+                models.Property.expires_at <= datetime.utcnow()
+            ).order_by(models.Property.id).all()
+    except Exception:
+        raise RuntimeError("Listing expiry scan failed") from None
 
-        for prop in expired_props:
-            prop.status = models.PropertyStatus.EXPIRED
-            
-            # Landlord ko auto-notification bhejain
-            notif = models.Notification(
-                user_id=prop.landlord_id,
-                type="PROPERTY_EXPIRED",
-                message=f"Your listing '{prop.title}' has expired. Please renew it to keep it live on the platform.",
-                related_id=prop.id
-            )
-            db.add(notif)
-            
-        if expired_props:
-            db.commit()
-            print(f"[{now}] System Auto-Expired {len(expired_props)} properties.")
-    except Exception as exc:
-        # APScheduler otherwise logs the full database exception.
-        logging.getLogger(__name__).error("Listing expiry failed (%s)", type(exc).__name__)
-        raise RuntimeError("Listing expiry failed") from None
-    finally:
-        db.close()
+    failed = False
+    for pid, in candidates:
+        try:
+            expire_property(pid, loop)
+        except Exception as exc:
+            failed = True
+            logging.getLogger(__name__).error("Listing expiry failed (%s)", type(exc).__name__)
+    if failed:
+        raise RuntimeError("Listing expiry failed")
 
-# ✅ FastAPI Startup Event
-@app.on_event("startup")
-def start_scheduler():
-    scheduler = BackgroundScheduler()
-    # Testing ke liye hum isay har 1 ghante mein check karne par set kar rahe hain.
-    scheduler.add_job(check_expired_properties, 'interval', hours=1) 
-    scheduler.add_job(purge_expired_attempts, 'interval', hours=1)
-    scheduler.start()
 
 @app.get("/")
 def root():

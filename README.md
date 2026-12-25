@@ -319,13 +319,37 @@ validation. WebSocket and email delivery use independent best-effort background
 tasks after commit. A crash can skip external delivery. Persisted notifications
 remain readable. Durable delivery recovery is deferred to Phase 2G.
 
-**Phase 2E risk.** Expiration preserves pending applications. Approval checks
-the current availability cutoff under lock. The hourly scheduler still selects
-expired rows before updating them and runs per worker. It can overwrite a
-concurrent renewal or generate duplicate notices. Phase 2E should lock and
-recheck due rows or use conditional updates with deduplicated notifications.
+### Property lifecycle (Phase 2E)
 
-Run `python -m pytest -q tests/test_rental_schema.py tests/test_application_decisions.py`
+Owners submit drafts for review. Only administrators can publish or reject
+pending listings. Changes to any listing field or image are material.
+Published listings go directly back to pending review. Pending edits stay
+hidden. Correcting a rejected listing or editing an expired one returns it
+to draft for explicit submission. Unchanged saves have no side effects.
+Each material edit rejects pending applications with the reason
+`PROPERTY_TERMS_CHANGED`. Tenants can reapply after publication.
+
+Only published or expired listings can renew for 30 days. Expiration and
+unchanged renewal retain pending applications. Approval still checks current
+availability and move-in date. Rented, suspended and archived listings cannot
+be edited or renewed. Active rentals and unresolved holds block lifecycle
+writes. Reconciliation writers must lock the property before changing a hold.
+
+Writes lock the actor, property, cases and rentals, then affected applications
+in ID order. The hourly job scans IDs and locks each property in its own
+transaction before rechecking inventory, publication and the UTC deadline.
+A stale candidate has no effects. Notices commit alongside the change.
+WebSocket delivery is best effort after commit. Image uploads release locks
+during external I/O and recheck authorization and version before attaching
+the batch. Failed saves may leave unreferenced uploads at the provider.
+
+Use `?include_version=true` on owner detail or the admin pending queue and
+send `?version=N` on property writes. Refresh on 409. The admin dashboard
+sends this revision. Until Phase 2H, callers omitting it act on locked
+current state without protection against stale client views. Default response
+shapes are unchanged. No migration beyond 006 is required.
+
+Run `python -m pytest -q tests/test_rental_schema.py tests/test_application_decisions.py tests/test_property_lifecycle.py`
 from `backend/` using the isolated setup above.
 
 ### Account access and session revocation
@@ -437,8 +461,8 @@ WHERE num_nulls(p.landlord_id, p.status, p.title, p.description, p.property_type
 With verified source data, the owner can supply all missing editable values
 in one `PUT /api/properties/{id}`. Escalate missing ownership, status,
 timestamps or image references for manual reconciliation against trusted
-records. Do not invent values. Recheck the IDs after repair. A still-published,
-unexpired listing can become visible immediately. Direct database writes
+records. Do not invent values. Recheck the IDs after repair. Repairs to published
+listings require renewed moderation before public visibility. Direct database writes
 bypass API validation.
 
 ### Response privacy and media (Phase 1C)

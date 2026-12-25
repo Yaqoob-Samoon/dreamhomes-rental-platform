@@ -24,7 +24,7 @@ const AdminDashboard = () => {
         const res = await api.get('/admin/users');
         setUsers(res.data);
       } else {
-        const res = await api.get('/admin/properties/pending');
+        const res = await api.get('/admin/properties/pending?include_version=true');
         setPendingProperties(res.data);
       }
     } catch (err) {
@@ -53,12 +53,13 @@ const AdminDashboard = () => {
     }
   };
 
-  const handlePropertyAction = async (propertyId, action) => {
+  const handlePropertyAction = async ({ id: propertyId, version }, action) => {
     try {
-      await api.put(`/admin/properties/${propertyId}/status`, { status: action });
+      await api.put(`/admin/properties/${propertyId}/status?version=${version}`, { status: action });
       setPendingProperties(pendingProperties.filter(p => p.id !== propertyId));
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to moderate property.");
+      if (err.response?.status === 409) await fetchData();
     }
   };
 
@@ -134,13 +135,13 @@ const AdminDashboard = () => {
                     </div>
                     <div className="p-5 flex gap-3 bg-[#FAF8F4]">
                       <button 
-                        onClick={() => handlePropertyAction(property.id, 'PUBLISHED')}
+                        onClick={() => handlePropertyAction(property, 'PUBLISHED')}
                         className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-medium text-sm flex justify-center items-center gap-1.5 transition-colors shadow-sm"
                       >
                         <CheckCircle className="w-4 h-4" /> Publish
                       </button>
                       <button 
-                        onClick={() => handlePropertyAction(property.id, 'REJECTED')}
+                        onClick={() => handlePropertyAction(property, 'REJECTED')}
                         className="flex-1 bg-white border border-[#E7E2D9] text-red-600 hover:bg-red-50 hover:border-red-200 py-2.5 rounded-xl font-medium text-sm flex justify-center items-center gap-1.5 transition-colors"
                       >
                         <XCircle className="w-4 h-4" /> Reject

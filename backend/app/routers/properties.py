@@ -7,15 +7,15 @@ from sqlalchemy import asc, desc
 from pydantic import BaseModel
 from sklearn.neighbors import NearestNeighbors
 
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, UploadFile, File, Query
 from sqlalchemy.orm import Session, joinedload 
 from typing import List, Optional
 import cloudinary.uploader
-from datetime import datetime, timedelta # ✅ Added for Expiry Dates
+from .. import property_lifecycle as lifecycle
 from .. import models, schemas, property_policy as policy
-from .admin import check_admin, moderate
+from .admin import moderation_target
 from ..core.database import get_db
-from ..dependencies import get_current_user
+from ..dependencies import get_current_user, oauth2_scheme
 
 router = APIRouter()
 
@@ -82,9 +82,13 @@ def get_my_favorites(
     
     return favorited_properties
 
-@router.get("/me/managed/{property_id}", response_model=schemas.ManagedPropertyResponse)
-def get_managed_property(listing: models.Property = Depends(policy.owned_listing)):
-    return policy.managed_view(listing)
+@router.get("/me/managed/{property_id}",
+            response_model=schemas.VersionedManagedPropertyResponse | schemas.ManagedPropertyResponse)
+def get_managed_property(include_version: bool = False, listing: models.Property = Depends(policy.owned_listing)):
+    view = policy.managed_view(listing)
+    if include_version:
+        return schemas.VersionedManagedPropertyResponse(**view.model_dump(), version=listing.version)
+    return view
 
 
 @router.get("/{property_id}", response_model=schemas.PublicPropertyResponse)
@@ -94,71 +98,75 @@ def get_property(property_id: int, db: Session = Depends(get_db)):
 
 @router.put("/{property_id}", response_model=schemas.ManagedPropertyResponse)
 def update_property(
-    property_update: schemas.PropertyUpdate, 
-    db: Session = Depends(get_db), 
-    db_property: models.Property = Depends(policy.owned_listing)
+    property_update: schemas.PropertyUpdate,
+    tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    listing: models.Property = Depends(lifecycle.owner_write),
 ):
-    for key, value in property_update.items():
-        setattr(db_property, key, value)
-
-    db.flush()
-    result = policy.managed_view(db_property)
-    db.commit()
-    return result
+    lifecycle.check_editable(listing)
+    changes = {k: v for k, v in property_update.items() if getattr(listing, k) != v}
+    if not changes:
+        return policy.managed_view(listing)
+    for key, value in changes.items():
+        setattr(listing, key, value)
+    notices = lifecycle.material_edit(db, listing)
+    return lifecycle.commit_change(db, listing, notices, tasks)
 
 
 @router.delete("/{property_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_property(
-    property_id: int, 
-    db: Session = Depends(get_db), 
-    db_property: models.Property = Depends(policy.owned_listing)
-):
-    policy.protect_history(db, property_id)
-    db.delete(db_property)
+def delete_property(db: Session = Depends(get_db), listing: models.Property = Depends(lifecycle.owner_write)):
+    policy.protect_history(db, listing.id)
+    lifecycle.check_editable(listing)
+    db.delete(listing)
     db.commit()
-    return None
+
 
 @router.post("/{property_id}/images", response_model=schemas.ImageUploadResponse, status_code=status.HTTP_201_CREATED)
 def upload_property_images(
-    files: List[UploadFile] = File(...), 
-    db: Session = Depends(get_db), 
-    listing: models.Property = Depends(policy.owned_listing)
+    tasks: BackgroundTasks,
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    listing: models.Property = Depends(lifecycle.owner_write),
+    token: str = Depends(oauth2_scheme),
 ):
-    uploaded_images = []
-    for file in files:
-        try:
+    lifecycle.check_editable(listing)
+    pid, owner_id, version = listing.id, listing.landlord_id, listing.version
+    db.rollback()  # Release locks during external I/O, then recheck the exact revision.
+    images = []
+    try:
+        for file in files:
             result = cloudinary.uploader.upload(file.file, folder="dreamhomes_properties")
-            image_url = result.get("secure_url")
-            if not isinstance(image_url, str) or not image_url:
+            url = result.get("secure_url")
+            if not isinstance(url, str) or not url:
                 raise ValueError("Missing upload URL")
-            new_image = models.PropertyImage(property_id=listing.id, image_url=image_url)
-            db.add(new_image)
-            db.commit()
-            db.refresh(new_image)
-            uploaded_images.append({"id": new_image.id, "image_url": image_url})
-        except Exception as e:
-            db.rollback()
-            logging.getLogger(__name__).error("Image upload failed (%s)", type(e).__name__)
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to upload image")
-    return {"message": "Images uploaded successfully", "images": uploaded_images}
+            images.append(models.PropertyImage(property_id=pid, image_url=url))
+    except Exception as exc:
+        logging.getLogger(__name__).error("Image upload failed (%s)", type(exc).__name__)
+        raise HTTPException(500, "Failed to upload image") from None
+
+    listing = lifecycle.lock_for_write(db, pid, owner_id, token, models.UserRole.LANDLORD, version)
+    db.add_all(images)
+    notices = lifecycle.material_edit(db, listing)
+    db.flush()
+    result = schemas.ImageUploadResponse(message="Images uploaded successfully", images=images)
+    lifecycle.commit_change(db, listing, notices, tasks)
+    return result
+
 
 @router.delete("/{property_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_property_image(
-    image_id: int, 
-    db: Session = Depends(get_db), 
-    listing: models.Property = Depends(policy.owned_listing)
+    image_id: int,
+    tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    listing: models.Property = Depends(lifecycle.owner_write),
 ):
-    image = db.query(models.PropertyImage).filter(
-        models.PropertyImage.id == image_id,
-        models.PropertyImage.property_id == listing.id
-    ).first()
-    
+    image = db.query(models.PropertyImage).filter_by(id=image_id, property_id=listing.id).first()
     if not image:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
-        
+        raise HTTPException(404, "Image not found")
     db.delete(image)
-    db.commit()
-    return None
+    notices = lifecycle.material_edit(db, listing)
+    lifecycle.commit_change(db, listing, notices, tasks)
+
 
 @router.post("/{property_id}/favorite", status_code=status.HTTP_200_OK)
 def toggle_favorite(
@@ -204,71 +212,34 @@ def create_inquiry(
 
 # === VERIFICATION & LIFECYCLE ENDPOINTS ===
 
-@router.put("/{property_id}/submit", status_code=status.HTTP_200_OK)
-def submit_property_for_review(
-    property_id: int,
-    db: Session = Depends(get_db),
-    db_property: models.Property = Depends(policy.owned_listing)
-):
-    if db_property.status != models.PropertyStatus.DRAFT:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT properties can be submitted for review")
-    
-    policy.managed_view(db_property)
-    db_property.status = models.PropertyStatus.PENDING_REVIEW
-    
-    # Notify all admins
-    admins = db.query(models.User).filter(models.User.role == models.UserRole.ADMIN).all()
-    for admin in admins:
-        new_notif = models.Notification(
-            user_id=admin.id,
-            type="PROPERTY_REVIEW",
-            message=f"New property '{db_property.title}' has been submitted for review.",
-            related_id=property_id
-        )
-        db.add(new_notif)
+@router.put("/{property_id}/submit")
+def submit_property_for_review(tasks: BackgroundTasks, db: Session = Depends(get_db),
+                               listing: models.Property = Depends(lifecycle.owner_write)):
+    result = lifecycle.submit(db, listing, tasks)
+    return {"message": "Property submitted for review successfully", "status": result.status}
 
-    db.commit()
-    return {"message": "Property submitted for review successfully", "status": db_property.status}
 
-@router.put("/{property_id}/approve", status_code=status.HTTP_200_OK)
-def approve_property(
-    property_id: int,
-    db: Session = Depends(get_db),
-    admin: models.User = Depends(check_admin)
-):
-    db_property = moderate(db, property_id, models.PropertyStatus.PUBLISHED)
-    return {"message": "Property approved and published successfully", "status": db_property.status, "expires_at": db_property.expires_at}
+@router.put("/{property_id}/approve")
+def approve_property(tasks: BackgroundTasks, db: Session = Depends(get_db),
+                     listing: models.Property = Depends(moderation_target)):
+    result = lifecycle.moderate(db, listing, models.PropertyStatus.PUBLISHED, tasks)
+    return {"message": "Property approved and published successfully", "status": result.status,
+            "expires_at": result.expires_at}
 
-@router.put("/{property_id}/reject", status_code=status.HTTP_200_OK)
-def reject_property(
-    property_id: int,
-    db: Session = Depends(get_db),
-    admin: models.User = Depends(check_admin)
-):
-    db_property = moderate(db, property_id, models.PropertyStatus.REJECTED)
-    return {"message": "Property rejected", "status": db_property.status}
 
-# ✅ NAYA ENDPOINT: RENEW LISTING (Landlord Only)
-@router.put("/{property_id}/renew", status_code=status.HTTP_200_OK)
-def renew_property(
-    db: Session = Depends(get_db),
-    db_property: models.Property = Depends(policy.owned_listing)
-):
-    owner_id = db_property.landlord_id
-    db_property = policy.lock_property(db, db_property.id)
-    if db_property.landlord_id != owner_id:
-        raise HTTPException(403, "Only the listing owner can renew this property")
-    if db_property.status not in [models.PropertyStatus.PUBLISHED, models.PropertyStatus.EXPIRED]:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only published or expired properties can be renewed.")
-        
-    policy.managed_view(db_property)
-    policy.require_clear_inventory(db, db_property.id)
-    # Renew for another 30 days
-    db_property.status = models.PropertyStatus.PUBLISHED
-    db_property.expires_at = datetime.utcnow() + timedelta(days=30)
-    
-    db.commit()
-    return {"message": "Listing renewed for 30 days.", "expires_at": db_property.expires_at}
+@router.put("/{property_id}/reject")
+def reject_property(tasks: BackgroundTasks, db: Session = Depends(get_db),
+                    listing: models.Property = Depends(moderation_target)):
+    result = lifecycle.moderate(db, listing, models.PropertyStatus.REJECTED, tasks)
+    return {"message": "Property rejected", "status": result.status}
+
+
+@router.put("/{property_id}/renew")
+def renew_property(tasks: BackgroundTasks, db: Session = Depends(get_db),
+                   listing: models.Property = Depends(lifecycle.owner_write)):
+    result = lifecycle.renew(db, listing, tasks)
+    return {"message": "Listing renewed for 30 days.", "expires_at": result.expires_at}
+
 
 # === PROPER AI RENT PREDICTOR ENDPOINT ===
 

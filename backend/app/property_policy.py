@@ -55,11 +55,15 @@ def lock_property(db, property_id):
     return listing
 
 
-def require_clear_inventory(db, property_id):
+def lock_inventory(db, property_id):
     # Caller holds the property lock. Never lock application rows before these.
     for model in (models.LegacyRentalCase, models.Rental):
         db.query(model.id).filter_by(property_id=property_id).order_by(model.id).with_for_update().all()
-    if not db.query(Property.id).filter(Property.id == property_id, inventory_clear()).first():
+    return db.query(Property.id).filter(Property.id == property_id, inventory_clear()).first() is not None
+
+
+def require_clear_inventory(db, property_id):
+    if not lock_inventory(db, property_id):
         raise HTTPException(409, "Property unavailable")
 
 
@@ -116,16 +120,6 @@ def protect_history(db: Session, property_id: int):
                    models.LegacyRentalCase):
         if db.query(record.id).filter(record.property_id == property_id).first() is not None:
             raise HTTPException(409, "This listing has linked history and cannot be deleted.")
-
-
-def pending_listing(db: Session, property_id: int):
-    listing = db.query(Property).filter_by(id=property_id).with_for_update().one_or_none()
-    if listing is None:
-        raise HTTPException(404, "Property not found")
-    if listing.status != Status.PENDING_REVIEW:
-        raise HTTPException(400, "Only pending listings can be moderated")
-    managed_view(listing)
-    return listing
 
 
 def can_message(db: Session, property_id: int, sender_id: int, receiver_id: int):
