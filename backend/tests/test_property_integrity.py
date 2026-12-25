@@ -59,7 +59,8 @@ def test_valid_partial_updates_and_nullable_dates(client, world):
     assert response.status_code == 200
     assert response.json()["published_at"] is response.json()["expires_at"] is None
     after = snapshot(pid)
-    assert after == dict(before, parking=True, bedrooms=0, updated_at=after["updated_at"])
+    assert after == dict(before, parking=True, bedrooms=0, version=before["version"] + 1,
+                         updated_at=after["updated_at"])
     assert client.put(path, headers=owner, json={"parking": False}).json()["parking"] is False
     assert client.put(path, headers=owner, json={}).status_code == 200
     assert client.get(path).json()["bedrooms"] == 0

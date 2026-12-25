@@ -83,7 +83,8 @@ def protect_history(db: Session, property_id: int):
     if locked is None:
         raise HTTPException(404, "Property not found")
     # Deletion would cascade or detach these records under the existing ORM.
-    for record in (models.RentalApplication, models.Review, models.Inquiry, models.Message):
+    for record in (models.RentalApplication, models.Review, models.Inquiry, models.Message,
+                   models.LegacyRentalCase):
         if db.query(record.id).filter(record.property_id == property_id).first() is not None:
             raise HTTPException(409, "This listing has linked history and cannot be deleted.")
 

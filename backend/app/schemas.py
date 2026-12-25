@@ -161,7 +161,8 @@ class ApplicationCreate(BaseModel):
     message: Optional[str] = None
 
 class ApplicationUpdate(BaseModel):
-    status: ApplicationStatus
+    # WITHDRAWN is reserved for a future applicant-only command.
+    status: Literal[ApplicationStatus.PENDING, ApplicationStatus.APPROVED, ApplicationStatus.REJECTED]
 
 class ApplicationResponse(ORMResponse):
     id: int

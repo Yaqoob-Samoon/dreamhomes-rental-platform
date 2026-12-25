@@ -1,4 +1,8 @@
-from sqlalchemy import BigInteger, Index, Column, Integer, String, Boolean, ForeignKey, Float, DateTime, Enum
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, Enum, Float,
+    ForeignKey, ForeignKeyConstraint, Identity, Index, Integer, Numeric, String,
+    UniqueConstraint, func, text,
+)
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
@@ -13,6 +17,15 @@ class ApplicationStatus(str, enum.Enum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
+    WITHDRAWN = "WITHDRAWN"
+
+
+class RentalStatus(str, enum.Enum):
+    RESERVED = "RESERVED"
+    CONFIRMED = "CONFIRMED"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
+
 
 class PropertyStatus(str, enum.Enum):
     DRAFT = "DRAFT"
@@ -74,6 +87,11 @@ class AuthAttempt(Base):
 
 class Property(Base):
     __tablename__ = "properties"
+    __table_args__ = (
+        UniqueConstraint("id", "landlord_id", name="uq_property_owner"),
+        CheckConstraint("version > 0", name="ck_property_version"),
+    )
+    version = Column(BigInteger, nullable=False, server_default=text("1"), onupdate=text("version + 1"))
 
     id = Column(Integer, primary_key=True, index=True)
     landlord_id = Column(Integer, ForeignKey("users.id"))
@@ -158,6 +176,14 @@ class Message(Base):
 
 class RentalApplication(Base):
     __tablename__ = "rental_applications"
+    __table_args__ = (
+        UniqueConstraint("id", "property_id", "tenant_id", "landlord_id", "status",
+                         name="uq_application_parties_status"),
+        CheckConstraint("version > 0", name="ck_application_version"),
+    )
+    version = Column(BigInteger, nullable=False, server_default=text("1"), onupdate=text("version + 1"))
+    decided_at = Column(DateTime(timezone=True))
+    decision_reason = Column(String)
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("users.id"))
@@ -178,6 +204,18 @@ class RentalApplication(Base):
 
 class Review(Base):
     __tablename__ = "reviews"
+    __table_args__ = (
+        ForeignKeyConstraint(["rental_id", "property_id", "tenant_id"],
+                             ["rentals.id", "rentals.property_id", "rentals.tenant_id"],
+                             name="fk_review_rental", ondelete="RESTRICT"),
+        CheckConstraint(
+            "(verification = 'LEGACY_UNVERIFIED' AND rental_id IS NULL) OR "
+            "(verification = 'VERIFIED' AND rental_id IS NOT NULL AND property_id IS NOT NULL "
+            "AND tenant_id IS NOT NULL)", name="ck_review_link"),
+        Index("uq_review_rental", "rental_id", unique=True, postgresql_where=text("rental_id IS NOT NULL")),
+    )
+    rental_id = Column(BigInteger)
+    verification = Column(String, nullable=False, server_default="LEGACY_UNVERIFIED")
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(Integer, ForeignKey("users.id"))
@@ -202,3 +240,91 @@ class Notification(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User")
+
+
+class Rental(Base):
+    __tablename__ = "rentals"
+    __table_args__ = (
+        # The constant status makes approval part of the referenced application key.
+        ForeignKeyConstraint(
+            ["application_id", "property_id", "tenant_id", "landlord_id", "application_status"],
+            ["rental_applications.id", "rental_applications.property_id", "rental_applications.tenant_id",
+             "rental_applications.landlord_id", "rental_applications.status"],
+            name="fk_rental_application", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["property_id", "landlord_id"], ["properties.id", "properties.landlord_id"],
+                             name="fk_rental_owner", ondelete="RESTRICT"),
+        UniqueConstraint("application_id", name="uq_rental_application"),
+        UniqueConstraint("id", "property_id", "tenant_id", name="uq_rental_reviewer"),
+        Index("uq_rental_active", "property_id", unique=True,
+              postgresql_where=text("status IN ('RESERVED', 'CONFIRMED')")),
+        Index("ix_rental_tenant", "tenant_id", "created_at"),
+        Index("ix_rental_landlord", "landlord_id", "created_at"),
+        CheckConstraint("application_status = 'APPROVED' AND tenant_id <> landlord_id", name="ck_rental_parties"),
+        CheckConstraint("version > 0 AND agreed_rent > 0 AND agreed_rent <> 'NaN' AND isfinite(move_in_date)",
+                        name="ck_rental_terms"),
+        CheckConstraint(
+            "(status IN ('CONFIRMED', 'COMPLETED')) = (confirmed_at IS NOT NULL) AND "
+            "(confirmed_at IS NOT NULL) = (tenant_confirmed_at IS NOT NULL AND landlord_confirmed_at IS NOT NULL) "
+            "AND confirmed_at >= tenant_confirmed_at AND confirmed_at >= landlord_confirmed_at",
+            name="ck_rental_confirmation"),
+        CheckConstraint(
+            "(status = 'COMPLETED') = (completed_at IS NOT NULL) AND "
+            "(completed_at IS NOT NULL) = (tenant_completed_at IS NOT NULL AND landlord_completed_at IS NOT NULL) "
+            "AND (confirmed_at IS NOT NULL OR (tenant_completed_at IS NULL AND landlord_completed_at IS NULL)) "
+            "AND tenant_completed_at >= confirmed_at AND landlord_completed_at >= confirmed_at "
+            "AND completed_at >= tenant_completed_at AND completed_at >= landlord_completed_at",
+            name="ck_rental_completion"),
+        CheckConstraint(
+            "(status = 'CANCELLED') = (cancelled_at IS NOT NULL) AND "
+            "(status = 'CANCELLED') = (cancellation_reason IS NOT NULL) AND btrim(cancellation_reason) <> ''",
+            name="ck_rental_cancellation"),
+    )
+
+    id = Column(BigInteger, Identity(), primary_key=True)
+    application_id = Column(Integer, nullable=False)
+    application_status = Column(Enum(ApplicationStatus), nullable=False, server_default="APPROVED")
+    property_id = Column(Integer, nullable=False)
+    tenant_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    landlord_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    status = Column(Enum(RentalStatus), nullable=False, server_default="RESERVED")
+    agreed_rent = Column(Numeric(14, 2), nullable=False)
+    move_in_date = Column(Date, nullable=False)
+    tenant_confirmed_at = Column(DateTime(timezone=True))
+    landlord_confirmed_at = Column(DateTime(timezone=True))
+    confirmed_at = Column(DateTime(timezone=True))
+    tenant_completed_at = Column(DateTime(timezone=True))
+    landlord_completed_at = Column(DateTime(timezone=True))
+    completed_at = Column(DateTime(timezone=True))
+    cancelled_at = Column(DateTime(timezone=True))
+    cancellation_reason = Column(String)
+    version = Column(BigInteger, nullable=False, server_default=text("1"), onupdate=text("version + 1"))
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class LegacyRentalCase(Base):
+    __tablename__ = "legacy_rental_cases"
+    __table_args__ = (
+        UniqueConstraint("application_id", name="uq_case_application"),
+        Index("uq_case_unmatched_property", "property_id", unique=True,
+              postgresql_where=text("application_id IS NULL")),
+        Index("ix_case_open", "property_id", postgresql_where=text("resolved_at IS NULL")),
+        CheckConstraint(
+            "(issue = 'LEGACY_APPROVAL' AND application_id IS NOT NULL) OR "
+            "(issue = 'UNMATCHED_RENTED' AND application_id IS NULL AND property_id IS NOT NULL)",
+            name="ck_case_source"),
+        CheckConstraint(
+            "(resolved_at IS NULL AND resolved_by IS NULL AND evidence_ref IS NULL) OR "
+            "(resolved_at IS NOT NULL AND resolved_by IS NOT NULL AND evidence_ref IS NOT NULL "
+            "AND btrim(evidence_ref) <> '')", name="ck_case_resolution"),
+    )
+
+    id = Column(BigInteger, Identity(), primary_key=True)
+    # An orphan approval must remain traceable even without a valid property.
+    property_id = Column(Integer, ForeignKey("properties.id", ondelete="RESTRICT"))
+    application_id = Column(Integer, ForeignKey("rental_applications.id", ondelete="RESTRICT"))
+    issue = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    resolved_at = Column(DateTime(timezone=True))
+    resolved_by = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"))
+    evidence_ref = Column(String)

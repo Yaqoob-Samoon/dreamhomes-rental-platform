@@ -177,6 +177,98 @@ commit, including for unknown addresses. The database supplies the time.
 The scheduler removes expired rows hourly. Limits expire even without cleanup.
 This is per-address protection. It does not limit traffic across many addresses.
 
+### Rental schema foundation (Phase 2D.1)
+
+This stage adds storage only. There are no rental or withdrawal commands.
+The current writers still allow the Phase 1 application decisions and create
+unverified reviews. The new case records preserve evidence for reconciliation.
+**They do not yet block bookings.** Keep rental creation disabled until the
+Phase 2D.2 transaction and hold checks are in place.
+
+#### PostgreSQL upgrade
+
+Use the verified Phase 1 schema (including `session_versions`, 001 and 002).
+For an existing database, stop workers, scheduled jobs and other writers,
+verify the backup and test restoration. Allow a maintenance window for table
+locks and index creation. Use a dedicated connection as the schema owner.
+Verify the target database, role and trusted search path. Use only the target
+application schema on that path. Compare the installed types and constraints
+against the baseline before proceeding. Stop on unexpected definitions.
+Run from the repository root **before importing the updated API**.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -c 'SELECT current_database(), current_user, current_schema(), current_schemas(false);'
+psql -X -v ON_ERROR_STOP=1 -c 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' -f backend/audits/rental_history.sql -c 'ROLLBACK'
+```
+
+Review the results securely. The query returns issue types and record IDs.
+It flags possible inconsistencies, including historical approvals that may
+represent separate cycles. A past move-in date and a pending application
+on an expired listing are both allowed in history. Continue to use the
+Phase 1E completeness audit separately.
+
+Run each script as a separate transaction. Migration 003 must commit before
+004 can use the new enum label. Stop at the first failure.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 --single-transaction -f backend/migrations/003_rental_enums.sql &&
+psql -X -v ON_ERROR_STOP=1 --single-transaction -f backend/migrations/004_rental_foundation.sql &&
+psql -X -v ON_ERROR_STOP=1 --single-transaction -f backend/migrations/005_legacy_rental_cases.sql
+```
+
+Fresh empty installations can initialize directly from current SQLAlchemy
+metadata. Startup table creation cannot upgrade existing tables. The three
+scripts also support reruns against the matching current schema. Record the
+applied file checksums and verify the catalog after migration. Name checks
+alone do not prove arbitrary pre-existing objects have matching definitions.
+If a script fails, its transaction rolls back. Inspect the failure and retry
+from the last committed boundary. Prefer a forward correction. Never remove
+enum labels, discard case records or drop tables to retry. For full recovery,
+restore the verified backup offline before writes resume.
+
+#### Reconciliation and handoff
+
+005 creates one case per approved application without a rental, and a
+property case for each RENTED listing lacking approval. No rental, decision
+date, occupancy or historical price is inferred. A missing property leaves
+the approval case linked to its application. Investigate those cases before
+cutover. Reruns preserve resolved and unresolved cases. Inspect open holds
+with the following read-only query.
+
+```sql
+SELECT id, property_id, application_id, issue
+FROM legacy_rental_cases WHERE resolved_at IS NULL ORDER BY id;
+```
+
+Resolve only against trusted evidence with a reviewer, resolution time and
+evidence reference. Preserve the original rows. Existing reviews and Phase 1
+review writes default to LEGACY_UNVERIFIED. Never promote them automatically.
+Version counters start at one and advance on SQLAlchemy updates. Direct SQL
+writers must explicitly increment them. The API does not yet compare versions.
+
+Before Phase 2D.2 opens writes, freeze writers, repeat the audit and 005 to
+capture intervening approvals, reconcile orphan references, and resolve
+duplicate pending rows with an audited decision. Under exclusive property
+locks, check open cases and unmatched approvals before permitting applications,
+publication, renewal or rental creation. Include a database rental insert
+guard and reject any unresolved property. Lock users first, then property,
+cases, rentals and applications, in ascending ID order within each group.
+Retain the existing public visibility, ownership and session checks.
+
+Coordinate the pending tenant/property partial unique index, valid occupancy,
+mandatory references, restrictive historical deletion, stale-version checks,
+terminal transitions and decision timestamps with compatible writers and
+clean data. Approval must then create one reservation and snapshot agreed
+terms atomically. Keep pending applications through expiry. Enforce immutable
+snapshots, bilateral transition permissions and verified review eligibility
+before enabling the respective workflows. Validate legacy ratings before
+adding their check. Delivery recovery remains scheduled for Phase 2G.
+
+The frozen fixture in `backend/tests/fixtures/phase1_071e203.sql` is the
+DDL captured from that commit's SQLAlchemy metadata on disposable PostgreSQL.
+Run `python -m pytest -q tests/test_rental_schema.py` from `backend/` using
+the isolated test setup above. Never use the fixture as an upgrade script.
+
 ### Account access and session revocation
 
 Public signup accepts `TENANT` (the default) and `LANDLORD`. Other roles
