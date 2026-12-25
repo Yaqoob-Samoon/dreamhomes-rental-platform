@@ -1,5 +1,4 @@
 import secrets
-import random
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from fastapi.security import OAuth2PasswordRequestForm
@@ -13,6 +12,15 @@ from ..core.email import send_otp_email, send_reset_password_email
 
 router = APIRouter()
 
+def issue_otp(user: models.User) -> str:
+    code = str(100000 + secrets.randbelow(900000))
+    while code == user.verification_token:
+        code = str(100000 + secrets.randbelow(900000))
+    user.verification_token = code
+    user.verification_expires = datetime.utcnow() + timedelta(minutes=10)
+    return code
+
+
 # 1. REGISTER (OTP Generate & Send)
 @router.post("/register", response_model=schemas.RegistrationReceipt, status_code=status.HTTP_201_CREATED)
 def register(user: schemas.UserCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
@@ -22,10 +30,6 @@ def register(user: schemas.UserCreate, background_tasks: BackgroundTasks, db: Se
     
     hashed_password = get_password_hash(user.password)
     
-    # Generate 6-digit OTP
-    otp_code = str(random.randint(100000, 999999))
-    otp_expiry = datetime.utcnow() + timedelta(minutes=10)
-    
     new_user = models.User(
         name=user.name,
         email=user.email,
@@ -33,9 +37,8 @@ def register(user: schemas.UserCreate, background_tasks: BackgroundTasks, db: Se
         phone=user.phone,
         role=user.role,
         is_verified=False,
-        verification_token=otp_code, # Reusing this column for OTP
-        reset_password_expires=otp_expiry # Reusing this column for OTP expiry to avoid DB schema drops
     )
+    otp_code = issue_otp(new_user)
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
@@ -46,36 +49,35 @@ def register(user: schemas.UserCreate, background_tasks: BackgroundTasks, db: Se
 # 2. VERIFY OTP
 @router.post("/verify-otp")
 def verify_otp(request: schemas.OTPVerifyRequest, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == request.email).first()
+    user = db.query(models.User).filter(models.User.email == request.email).with_for_update().first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
         
     if user.is_verified:
         return {"message": "Account is already verified."}
         
-    if user.verification_token != request.otp:
+    if not user.verification_token or user.verification_token != request.otp:
         raise HTTPException(status_code=400, detail="Invalid OTP code.")
         
-    if user.reset_password_expires and user.reset_password_expires < datetime.utcnow():
+    if user.verification_expires is None or user.verification_expires <= datetime.utcnow():
         raise HTTPException(status_code=400, detail="OTP has expired. Please request a new one.")
         
     user.is_verified = True
     user.verification_token = None
+    user.verification_expires = None
     db.commit()
     return {"message": "Email verified successfully! You can now log in."}
 
 # 3. RESEND OTP
 @router.post("/resend-otp")
 def resend_otp(request: schemas.OTPResendRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == request.email).first()
+    user = db.query(models.User).filter(models.User.email == request.email).with_for_update().first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if user.is_verified:
         return {"message": "Account is already verified."}
         
-    new_otp = str(random.randint(100000, 999999))
-    user.verification_token = new_otp
-    user.reset_password_expires = datetime.utcnow() + timedelta(minutes=10)
+    new_otp = issue_otp(user)
     db.commit()
     
     background_tasks.add_task(send_otp_email, user.email, new_otp)
@@ -109,7 +111,7 @@ def get_current_user_info(user: models.User = Depends(get_current_user)):
 
 @router.post("/forgot-password")
 def forgot_password(request: schemas.ForgotPasswordRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == request.email).first()
+    user = db.query(models.User).filter(models.User.email == request.email).with_for_update().first()
     if user:
         reset_token = secrets.token_urlsafe(32)
         user.reset_password_token = reset_token
@@ -124,11 +126,12 @@ def forgot_password(request: schemas.ForgotPasswordRequest, background_tasks: Ba
 @router.post("/reset-password")
 def reset_password(request: schemas.ResetPasswordRequest, db: Session = Depends(get_db)):
     user = db.query(models.User).filter(
-        models.User.reset_password_token == request.token,
-        models.User.reset_password_expires > datetime.utcnow()
-    ).first()
-    
-    if not user:
+        models.User.reset_password_token == request.token
+    ).with_for_update().first()
+
+    # Evaluate expiry after waiting for the lock, including concurrent redemptions.
+    if (not user or not request.token or user.reset_password_expires is None
+            or user.reset_password_expires <= datetime.utcnow()):
         raise HTTPException(status_code=400, detail="Invalid or expired reset token")
         
     user.password_hash = get_password_hash(request.new_password)

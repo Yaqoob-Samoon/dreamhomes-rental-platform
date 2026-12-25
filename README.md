@@ -69,6 +69,40 @@ the API, which creates tables at import time. Do not import app modules
 at test collection time. The fixture disables the scheduler, blocks SMTP
 and Cloudinary uploads, and captures registration codes in memory.
 
+### Upgrade existing PostgreSQL accounts for Phase 1D.1
+
+Fresh databases get both deadlines through table creation. Existing tables
+need the migration below **before starting the updated API**. Startup does
+not alter existing columns. The ten-minute email code uses
+`verification_expires`. The one-hour reset link uses `reset_password_expires`.
+Both are UTC timestamps. A missing or reached deadline invalidates the
+credential. Reissuing a credential replaces only its own previous value.
+
+1. Back up the database and verify the backup. Stop all API workers and
+   drain pending email tasks. Schedule a maintenance window for the exclusive
+   table lock. Do not mix old and new workers.
+2. Connect as the table owner using the intended PostgreSQL connection
+   settings. Verify the database, schema and resolved users table first.
+   From the repository root run the following with the same settings.
+
+   ```sh
+   psql -X -c "SELECT current_database(), current_schema(), 'users'::regclass::oid;"
+   psql -X -v ON_ERROR_STOP=1 --single-transaction -f backend/migrations/001_split_verification_expiry.sql
+   psql -X -c '\d users'
+   ```
+
+3. Confirm both deadline columns exist before restarting. The migration
+   adds the OTP deadline and clears all legacy codes, links and shared
+   deadlines atomically. The last writer of the shared deadline is unknown.
+   Ask affected users to resend their code or request a fresh reset link.
+   Existing verification, password hashes, blocks and session versions remain
+   unchanged. The new column marks completion, so reruns preserve new requests.
+   Do not add it manually.
+4. If the SQL fails, keep workers stopped and correct the error before
+   retrying. After a successful upgrade prefer a forward fix. If reverting,
+   restore the pre-upgrade backup offline before reopening writes and
+   invalidate pending credentials again to avoid reviving old requests.
+
 ### Account access and session revocation
 
 Public signup accepts `TENANT` (the default) and `LANDLORD`. Other roles

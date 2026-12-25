@@ -42,6 +42,7 @@ class User(Base):
     # ✅ EMAIL VERIFICATION & PASSWORD RESET FIELDS
     is_verified = Column(Boolean, default=False)
     verification_token = Column(String, nullable=True, index=True)
+    verification_expires = Column(DateTime, nullable=True)
     reset_password_token = Column(String, nullable=True, index=True)
     reset_password_expires = Column(DateTime, nullable=True)
 
