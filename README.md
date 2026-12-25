@@ -180,8 +180,8 @@ This is per-address protection. It does not limit traffic across many addresses.
 ### Rental schema foundation (Phase 2D.1)
 
 Migrations 003–005 establish storage and identify cases for reconciliation.
-Continue through 006 before starting the current application. There are no
-rental confirmation or completion endpoints.
+Continue through 006 before starting the current application. Phase 2F uses
+these tables and constraints without another migration.
 
 #### PostgreSQL upgrade
 
@@ -278,7 +278,7 @@ applications, approval, publication and renewal. A resolved case clears only
 its own historical issue. PostgreSQL also guards rental inserts against open
 holds. Resolve cases under the same property lock as marketplace writes.
 A completed historical rental or a reviewed past approval does not prevent a
-future cycle. The review policy remains unchanged.
+future cycle. Reviews are scoped to individual rentals.
 
 #### Transitional application contract
 
@@ -352,6 +352,43 @@ shapes are unchanged. No migration beyond 006 is required.
 Run `python -m pytest -q tests/test_rental_schema.py tests/test_application_decisions.py tests/test_property_lifecycle.py`
 from `backend/` using the isolated setup above.
 
+### Rental relationships and verified reviews (Phase 2F)
+
+Only the participating tenant and landlord can read a rental through
+`GET /api/rentals/me` or `GET /api/rentals/{id}`. The response includes
+the agreed rent as a decimal string, move-in date, status, UTC decision
+timestamps, cancellation reason and current version. Approval only reserves
+a listing. Historical approvals and legacy reviews never establish occupancy.
+
+Use `PUT /api/rentals/{id}/{action}` with the current integer `version`.
+Each acknowledgment advances the version. A stale or repeated decision,
+invalid transition, reconciliation hold or duplicate review returns 409.
+Refresh before retrying. Missing or invalid inputs return 422.
+Other participants' rentals return 404. Administrators cannot act for users.
+
+| Action | Required state | Result |
+|---|---|---|
+| `confirm` | RESERVED, on or after move-in in Asia/Karachi | CONFIRMED after both participants confirm |
+| `cancel` | RESERVED, including after one confirmation | CANCELLED by either participant with a nonblank `reason` of up to 1,000 characters |
+| `complete` | CONFIRMED | COMPLETED after both participants acknowledge |
+
+Cancellation and completion are final. Each returns the property to DRAFT
+in the same transaction. Owners must submit it for moderation again.
+Rental terms and approved application history survive relisting.
+
+Only the rental tenant can `POST /api/properties/{property_id}/reviews`.
+Send `rental_id`, the rental `version`, an integer `rating` from 1 to 5 and
+a string `comment`. A CONFIRMED or COMPLETED rental allows one review,
+even while the property is hidden. Only public listings show reviews.
+The public `verification` field distinguishes VERIFIED from LEGACY_UNVERIFIED.
+The old review form lacks the required identifiers until Phase 2H.
+
+Writers lock participants by ID, the property, reconciliation cases and
+rentals in order. The other participant receives a persisted notice in the
+same transaction. WebSocket delivery is best effort after commit. Cancellation
+reasons and review text are excluded from notifications. Run
+`python -m pytest -q tests/test_rentals.py` using the isolated test setup.
+
 ### Account access and session revocation
 
 Public signup accepts `TENANT` (the default) and `LANDLORD`. Other roles
@@ -405,7 +442,7 @@ or rewrite historical data.
 | Editor and private inventory | Editor used public details, inventory filtered by owner | Landlord owner through `GET /api/properties/me/managed` or `/api/properties/me/managed/{property_id}` |
 | Edit, images, delete, submit, renew | Repeated owner ID checks, status editable | Landlord owner only. Submit drafts, renew published or expired listings. |
 | Moderation | Admin, broad status changes | Admin queue and decisions for pending listings only. Both approval paths use the existing 30-day approval behavior. |
-| Apply, inquire, post a review | Tenant and existing listing | Tenant and public listing. Approval requires the owning landlord and current availability. |
+| Apply, inquire | Tenant and existing listing | Tenant and public listing. Approval requires the owning landlord and current availability. |
 | Favorites | Signed-in user, any listing | Public rule for adding and displaying. Existing saves can still be removed. |
 | Property chat | Signed-in sender, arbitrary property link | Start by contacting the owner of a public listing. Existing participants can continue the same owner conversation after withdrawal. |
 
@@ -424,8 +461,7 @@ and participant chat history remain available independently of publication.
 Deleting a listing linked to applications, reviews, inquiries or messages
 returns 409 to prevent losing or detaching records. Archiving and retention
 rules are deferred. An unavailable favorite is hidden but its link is retained.
-No new tenant-only restriction on favorites, proof-of-tenancy requirement
-for reviews, or automatic delisting of a blocked landlord's inventory is
+No new tenant-only restriction on favorites or automatic delisting of a blocked landlord's inventory is
 assumed. Generic messages without a property link retain their existing
 behavior. The API has no separate historical inquiry or review dashboard.
 
@@ -477,7 +513,7 @@ representations depending on the route, even for its owner.
 | Admin user management | Self profile plus block flag | ID, name, email, role and block flag for identification and moderation |
 | Public discovery, favorites, recommendations | Shared management fields and image IDs. Assistant returned ORM objects directly. | Listing ID, title, description, type, location, city, rent, bedrooms, bathrooms, area, parking, furnished, status, landlord ID and image URLs across all discovery routes |
 | Owner editor and admin pending queue | Shared public model | Listing fields plus image IDs and creation, update, publication and expiry times |
-| Public reviews | Reviewer name and tenant ID | Review ID, property ID, rating, comment, creation time, reviewer name and viewer-specific `is_mine` |
+| Public reviews | Reviewer name and tenant ID | Review ID, property ID, rating, comment, creation time, verification, reviewer name and viewer-specific `is_mine` |
 | Applicant and receiving landlord | Application with both account IDs | Application and property IDs, move-in date, occupants, message, status and timestamps, including historical records |
 | Chat participants | Unmodeled inbox and inconsistent read flag | Inbox has peer ID and name, latest message, property ID and unread count. History and live messages include message and participant IDs, property ID, text, creation time and read flag. |
 | Notification recipient | Recipient ID in HTTP and double-encoded push without time | ID, type, message, related ID, read flag and creation time. One JSON event wraps the same object under `notification`. |
@@ -611,7 +647,7 @@ from access logs because socket connections carry a session token.
 
 ```text
 backend/
-  app/routers/      auth, properties, applications, chat, reviews, admin, notifications
+  app/routers/      auth, properties, applications, rentals, chat, reviews, admin, notifications
   app/models.py     database tables
   migrations/       PostgreSQL upgrades for existing databases
   tests/            isolated PostgreSQL regression suite

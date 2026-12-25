@@ -34,7 +34,7 @@ def managed_view(listing):
         raise HTTPException(409, "Listing is incomplete and requires repair.") from None
 
 
-def inventory_clear():
+def inventory_clear(*, check_active=True):
     """A resolved case clears only its own approval. Historical cycles may coexist."""
     case, rental, app = models.LegacyRentalCase, models.Rental, models.RentalApplication
     held = select(case.id).where(case.property_id == Property.id, case.resolved_at.is_(None))
@@ -44,7 +44,8 @@ def inventory_clear():
                  .outerjoin(case, and_(case.application_id == app.id, case.property_id == app.property_id))
                  .where(app.property_id == Property.id, app.status == "APPROVED",
                         rental.id.is_(None), case.resolved_at.is_(None)))
-    return and_(~held.exists(), ~active.exists(), ~unmatched.exists())
+    clear = and_(~held.exists(), ~unmatched.exists())
+    return clear & ~active.exists() if check_active else clear
 
 
 def lock_property(db, property_id):
@@ -55,11 +56,12 @@ def lock_property(db, property_id):
     return listing
 
 
-def lock_inventory(db, property_id):
+def lock_inventory(db, property_id, *, check_active=True):
     # Caller holds the property lock. Never lock application rows before these.
     for model in (models.LegacyRentalCase, models.Rental):
         db.query(model.id).filter_by(property_id=property_id).order_by(model.id).with_for_update().all()
-    return db.query(Property.id).filter(Property.id == property_id, inventory_clear()).first() is not None
+    return db.query(Property.id).filter(Property.id == property_id,
+                                        inventory_clear(check_active=check_active)).first() is not None
 
 
 def require_clear_inventory(db, property_id):

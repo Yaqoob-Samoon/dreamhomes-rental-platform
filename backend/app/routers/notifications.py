@@ -23,16 +23,6 @@ async def deliver_notification(user_id: int, payload: dict):
         logging.getLogger(__name__).warning("Notification delivery failed (%s)", type(exc).__name__)
 
 
-async def create_notification(db: Session, user_id: int, type: str, message: str, related_id: int = None):
-    """Standalone review notification. Application commands own their transaction."""
-    notice = stage_notification(db, user_id, type, message, related_id)
-    db.flush()
-    payload = schemas.NotificationResponse.model_validate(notice).model_dump(mode="json")
-    db.commit()
-    await deliver_notification(user_id, payload)
-    return notice
-
-
 @router.get("/", response_model=List[schemas.NotificationResponse])
 def get_notifications(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     return db.query(models.Notification).filter(

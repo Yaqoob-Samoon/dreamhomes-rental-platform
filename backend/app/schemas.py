@@ -1,8 +1,9 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, FiniteFloat, with_config
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, FiniteFloat, field_validator, with_config
 from typing_extensions import TypedDict
 from typing import Annotated, Literal, Optional
-from datetime import datetime
-from .models import UserRole, ApplicationStatus
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from .models import UserRole, ApplicationStatus, RentalStatus
 
 # User Schemas
 class UserCreate(BaseModel):
@@ -190,10 +191,48 @@ class VersionedApplicationResponse(ApplicationResponse):
     version: int
 
 
-# === PHASE 4 NAYE SCHEMAS: Reviews ===
-class ReviewCreate(BaseModel):
-    rating: int
-    comment: str
+class RentalVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Annotated[int, Field(strict=True, ge=1)]
+
+
+class RentalCancellation(RentalVersion):
+    reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def valid_reason(cls, value):
+        if not value.strip() or "\x00" in value:
+            raise ValueError("Invalid cancellation reason")
+        return value.strip()
+
+
+RentalTime = Annotated[datetime, AfterValidator(lambda value: value.astimezone(timezone.utc))]
+
+
+class RentalResponse(ORMResponse):
+    id: int
+    application_id: int
+    property_id: int
+    status: RentalStatus
+    version: int
+    agreed_rent: Decimal
+    move_in_date: date
+    tenant_confirmed_at: RentalTime | None
+    landlord_confirmed_at: RentalTime | None
+    confirmed_at: RentalTime | None
+    tenant_completed_at: RentalTime | None
+    landlord_completed_at: RentalTime | None
+    completed_at: RentalTime | None
+    cancelled_at: RentalTime | None
+    cancellation_reason: str | None
+
+
+class ReviewCreate(RentalVersion):
+    rental_id: Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
+    rating: Annotated[int, Field(strict=True, ge=1, le=5)]
+    comment: str = Field(pattern=r"^[^\x00]*$")
+
 
 class ReviewResponse(ORMResponse):
     id: int
@@ -201,6 +240,7 @@ class ReviewResponse(ORMResponse):
     rating: int
     comment: str
     created_at: datetime
+    verification: Literal["LEGACY_UNVERIFIED", "VERIFIED"]
     tenant: PublicReviewer
     is_mine: bool = False
 

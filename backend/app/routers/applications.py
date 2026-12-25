@@ -27,17 +27,17 @@ def today():
 
 
 @contextmanager
-def command(db):
+def command(db, resource="Application"):
     # Authentication already opened this request's transaction.
     try:
         yield
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Application conflicts with current records") from None
+        raise HTTPException(409, f"{resource} conflicts with current records") from None
     except DBAPIError as exc:
         db.rollback()
         if getattr(exc.orig, "pgcode", None) in {"40001", "40P01", "55P03"}:
-            raise HTTPException(503, "Please retry the application request") from None
+            raise HTTPException(503, f"Please retry the {resource.lower()} request") from None
         raise
     except Exception:
         db.rollback()
@@ -51,12 +51,12 @@ def lock_participants(db, token, actor, tenant_id, owner_id, property_id):
     # Re-read the session version after waiting for locks, including a concurrent reset.
     current = authenticate(token, db)
     if current.id != actor.id or listing.landlord_id != owner_id:
-        raise HTTPException(403, "Not authorized for this application")
+        raise HTTPException(403, "Not authorized for this property")
     participants = {user.id: user for user in users}
     if (tenant_id not in participants or owner_id not in participants
             or participants[tenant_id].role != models.UserRole.TENANT
             or participants[owner_id].role != models.UserRole.LANDLORD):
-        raise HTTPException(409, "Application participants changed")
+        raise HTTPException(409, "Participants changed")
     return listing, participants[tenant_id]
 
 

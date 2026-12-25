@@ -64,7 +64,7 @@ def test_hidden_listing(client, world, state):
         assert client.get(path, headers=headers).status_code == 404
         assert client.get(path + "/reviews", headers=headers).status_code == 404
     assert client.get(f"{BASE}/me/managed/{pid}", headers=world.owner.headers).status_code == 200
-    for url, body in [(path + "/favorite", None), (path + "/reviews", REVIEW),
+    for url, body in [(path + "/favorite", None), (path + "/reviews", dict(REVIEW, rental_id=1, version=1)),
                       (path + "/inquire", {"message": "Hello"}),
                       (f"/api/applications/{pid}", APPLICATION)]:
         assert client.post(url, json=body, headers=world.tenant.headers).status_code == 404
@@ -159,7 +159,11 @@ def test_historical_records_and_stale_favorites(client, world):
     pid = world.ids["LIVE"]
     path = f"{BASE}/{pid}"
     assert client.post(path + "/inquire", headers=tenant, json={"message": "Hi"}).status_code == 201
-    assert client.post(path + "/reviews", headers=tenant, json=REVIEW).status_code == 201
+    assert client.post(path + "/reviews", headers=tenant, json=REVIEW).status_code == 422
+    from app.models import Review
+    with SessionLocal.begin() as db:
+        db.add(Review(property_id=pid, tenant_id=world.tenant.id, **REVIEW))
+    assert client.get(path + "/reviews").json()[0]["verification"] == "LEGACY_UNVERIFIED"
     assert client.post(path + "/favorite", headers=tenant).status_code == 200
     assert ids(client.get(BASE + "/recommendations/me", headers=tenant)) == {world.ids["LEGACY"]}
     app = client.post(f"/api/applications/{pid}", headers=tenant, json=APPLICATION)

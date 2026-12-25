@@ -77,10 +77,31 @@ def test_management_contract(client, world, listing):
     assert len(pending) == 1 and set(pending[0]) == MANAGED
 
 
-def test_public_reviewer(client, world, listing):
+@pytest.fixture
+def completed_review(world, listing):
+    from datetime import datetime, timezone
+    from app.core.database import SessionLocal
+    from app.models import Rental, RentalApplication
+
+    when = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    parties = dict(property_id=listing, tenant_id=world.tenant.id, landlord_id=world.owner.id)
+    with SessionLocal.begin() as db:
+        app = RentalApplication(**parties, status="APPROVED", move_in_date=when.replace(tzinfo=None), occupants=1)
+        db.add(app)
+        db.flush()
+        rental = Rental(**parties, application_id=app.id, status="COMPLETED", agreed_rent=45000,
+                        move_in_date=when.date(), tenant_confirmed_at=when, landlord_confirmed_at=when,
+                        confirmed_at=when, tenant_completed_at=when, landlord_completed_at=when, completed_at=when)
+        db.add(rental)
+        db.flush()
+        return dict(REVIEW, rental_id=rental.id, version=rental.version)
+
+
+def test_public_reviewer(client, world, listing, completed_review):
     path = f"{BASE}/{listing}/reviews"
-    posted = client.post(path, headers=world.tenant.headers, json=REVIEW).json()
-    assert set(posted) == {"id", "property_id", "rating", "comment", "created_at", "tenant", "is_mine"}
+    posted = client.post(path, headers=world.tenant.headers, json=completed_review).json()
+    assert set(posted) == {"id", "property_id", "rating", "comment", "created_at", "tenant", "is_mine", "verification"}
+    assert posted["verification"] == "VERIFIED"
     assert posted["tenant"] == {"name": "renter"}
     assert posted["is_mine"] is True
     assert client.get(path, headers=world.tenant.headers).json() == [posted]
@@ -124,9 +145,9 @@ def test_conversation_contract(client, world, listing):
     assert client.get("/api/chat/inbox", headers=world.other.headers).json() == []
 
 
-def test_notification_contract(client, world, listing):
+def test_notification_contract(client, world, listing, completed_review):
     with client.websocket_connect(f"/api/chat/ws?token={world.owner.token}") as socket:
-        response = client.post(f"{BASE}/{listing}/reviews", headers=world.tenant.headers, json=REVIEW)
+        response = client.post(f"{BASE}/{listing}/reviews", headers=world.tenant.headers, json=completed_review)
         assert response.status_code == 201
         event = socket.receive_json()
     path = "/api/notifications/"

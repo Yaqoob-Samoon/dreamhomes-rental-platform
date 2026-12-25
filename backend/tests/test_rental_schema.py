@@ -186,13 +186,21 @@ def test_enum_drift_aborts(schema):
         migrate(schema)
 
 
-def test_withdrawal_not_exposed(client):
+def test_restricted_decisions_and_rental_routes(client):
     from app.schemas import ApplicationUpdate
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
         ApplicationUpdate(status="WITHDRAWN")
-    assert not any("/rentals" in path for path in client.get("/openapi.json").json()["paths"])
+    paths = client.get("/openapi.json").json()["paths"]
+    actual = {(method, path) for path, operations in paths.items() if "/rentals" in path
+              for method in operations}
+    assert actual == {
+        ("get", "/api/rentals/me"), ("get", "/api/rentals/{rental_id}"),
+        ("put", "/api/rentals/{rental_id}/confirm"), ("put", "/api/rentals/{rental_id}/complete"),
+        ("put", "/api/rentals/{rental_id}/cancel"),
+    }
+    assert all(paths[path][method]["security"] == [{"OAuth2PasswordBearer": []}] for method, path in actual)
 
 
 def test_rescan_preserves_cases_and_finds_late_approvals(schema):
