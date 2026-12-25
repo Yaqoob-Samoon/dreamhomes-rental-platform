@@ -179,11 +179,9 @@ This is per-address protection. It does not limit traffic across many addresses.
 
 ### Rental schema foundation (Phase 2D.1)
 
-This stage adds storage only. There are no rental or withdrawal commands.
-The current writers still allow the Phase 1 application decisions and create
-unverified reviews. The new case records preserve evidence for reconciliation.
-**They do not yet block bookings.** Keep rental creation disabled until the
-Phase 2D.2 transaction and hold checks are in place.
+Migrations 003–005 establish storage and identify cases for reconciliation.
+Continue through 006 before starting the current application. There are no
+rental confirmation or completion endpoints.
 
 #### PostgreSQL upgrade
 
@@ -244,30 +242,91 @@ Resolve only against trusted evidence with a reviewer, resolution time and
 evidence reference. Preserve the original rows. Existing reviews and Phase 1
 review writes default to LEGACY_UNVERIFIED. Never promote them automatically.
 Version counters start at one and advance on SQLAlchemy updates. Direct SQL
-writers must explicitly increment them. The API does not yet compare versions.
-
-Before Phase 2D.2 opens writes, freeze writers, repeat the audit and 005 to
-capture intervening approvals, reconcile orphan references, and resolve
-duplicate pending rows with an audited decision. Under exclusive property
-locks, check open cases and unmatched approvals before permitting applications,
-publication, renewal or rental creation. Include a database rental insert
-guard and reject any unresolved property. Lock users first, then property,
-cases, rentals and applications, in ascending ID order within each group.
-Retain the existing public visibility, ownership and session checks.
-
-Coordinate the pending tenant/property partial unique index, valid occupancy,
-mandatory references, restrictive historical deletion, stale-version checks,
-terminal transitions and decision timestamps with compatible writers and
-clean data. Approval must then create one reservation and snapshot agreed
-terms atomically. Keep pending applications through expiry. Enforce immutable
-snapshots, bilateral transition permissions and verified review eligibility
-before enabling the respective workflows. Validate legacy ratings before
-adding their check. Delivery recovery remains scheduled for Phase 2G.
+writers must explicitly increment them.
 
 The frozen fixture in `backend/tests/fixtures/phase1_071e203.sql` is the
 DDL captured from that commit's SQLAlchemy metadata on disposable PostgreSQL.
-Run `python -m pytest -q tests/test_rental_schema.py` from `backend/` using
-the isolated test setup above. Never use the fixture as an upgrade script.
+Never use it as an upgrade script.
+
+### Atomic application decisions (Phase 2D.2)
+
+#### Upgrade existing databases
+
+With all API workers and schedulers stopped and the backup verified, run
+the read-only historical audit above and repeat 005 to capture any approvals
+since the first scan. Keep writers stopped until the upgraded API is ready.
+Use the trusted schema search path described above. The rental guard function
+retains that path. Run the following from the repository root.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 --single-transaction -f backend/migrations/006_atomic_applications.sql
+```
+
+006 takes exclusive table locks. It rejects duplicate pending pairs, invalid
+application references, mismatched owners or roles, missing required fields,
+invalid occupancy, untracked approvals and inconsistent active rentals.
+Reconcile discrepancies against evidence and repeat the audit before retrying.
+The script never chooses a winner, rewrites history or infers occupancy.
+A failure rolls the script back. Do not resume old writers against 006.
+Fresh PostgreSQL schemas install the same guards via SQLAlchemy when the
+three foundation tables are created together. Package the migration SQL
+with the backend. Startup does not migrate existing tables.
+
+Tracked open cases can remain under quarantine. Open holds, approvals without
+a rental or matching resolved case, and active rentals prevent public listing,
+applications, approval, publication and renewal. A resolved case clears only
+its own historical issue. PostgreSQL also guards rental inserts against open
+holds. Resolve cases under the same property lock as marketplace writes.
+A completed historical rental or a reviewed past approval does not prevent a
+future cycle. The review policy remains unchanged.
+
+#### Transitional application contract
+
+- `POST /api/applications/{property_id}` accepts integer occupants 1–15,
+  a move-in date and the existing optional message. Send a calendar date
+  or ISO datetime. Offset-aware values convert to Asia/Karachi, naive
+  values use the local date. Store that date at midnight. Reject past
+  dates at submission (422) and approval (409). Reapply with a new record
+  after rejection or withdrawal whenever the property is available.
+- `GET /api/applications/{application_id}` returns the existing private
+  application fields plus `version` to its applicant or owning landlord.
+  List, creation and decision response shapes stay unchanged.
+- `PUT /api/applications/{application_id}/status` accepts
+  `{"status":"APPROVED","version":1}` or `REJECTED` from the owner.
+  For the existing dashboard only, a missing version defaults to **1**.
+  It cannot bypass a later revision. New clients should always send the
+  version they read. The current dashboard has no withdrawal control
+  or dedicated withdrawn badge yet.
+- `PUT /api/applications/{application_id}/withdraw` requires the applicant
+  and an explicit body such as `{"version":1}`. Only pending decisions can
+  change. Rejected and withdrawn applications remain visible in history.
+- Invalid commands return 422. Authentication and ownership checks remain
+  in force. Hidden listings return 404 on application. Decision conflicts,
+  stale versions, duplicate submissions and invalid rental terms return
+  409. Reload after conflicts, transient lock errors (503) or uncertain
+  delivery before taking further action. No idempotency keys are required.
+
+Commands lock participant accounts in ID order, then the property exclusively.
+Check cases and rentals before locking application rows by ID for approval.
+Revalidate the session, authorization and availability after lock waits.
+Approval snapshots the actual listing rent and requested date, creates a
+RESERVED rental, marks the property RENTED and rejects all competing pending
+applications. Rent must be positive and exactly representable in NUMERIC(14,2).
+The reservation provides no proof of occupancy.
+
+Application changes and recipient notifications commit together after response
+validation. WebSocket and email delivery use independent best-effort background
+tasks after commit. A crash can skip external delivery. Persisted notifications
+remain readable. Durable delivery recovery is deferred to Phase 2G.
+
+**Phase 2E risk.** Expiration preserves pending applications. Approval checks
+the current availability cutoff under lock. The hourly scheduler still selects
+expired rows before updating them and runs per worker. It can overwrite a
+concurrent renewal or generate duplicate notices. Phase 2E should lock and
+recheck due rows or use conditional updates with deduplicated notifications.
+
+Run `python -m pytest -q tests/test_rental_schema.py tests/test_application_decisions.py`
+from `backend/` using the isolated setup above.
 
 ### Account access and session revocation
 

@@ -1,7 +1,9 @@
+from pathlib import Path
+
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, Enum, Float,
     ForeignKey, ForeignKeyConstraint, Identity, Index, Integer, Numeric, String,
-    UniqueConstraint, func, text,
+    UniqueConstraint, event, func, text,
 )
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -121,7 +123,7 @@ class Property(Base):
     images = relationship("PropertyImage", back_populates="property", cascade="all, delete-orphan")
     favorited_by = relationship("Favorite", back_populates="property")
     inquiries = relationship("Inquiry", back_populates="property")
-    applications = relationship("RentalApplication", back_populates="property", cascade="all, delete-orphan")
+    applications = relationship("RentalApplication", back_populates="property", passive_deletes="all")
     reviews = relationship("Review", back_populates="property", cascade="all, delete-orphan")
 
 class PropertyImage(Base):
@@ -180,23 +182,27 @@ class RentalApplication(Base):
         UniqueConstraint("id", "property_id", "tenant_id", "landlord_id", "status",
                          name="uq_application_parties_status"),
         CheckConstraint("version > 0", name="ck_application_version"),
+        CheckConstraint("occupants BETWEEN 1 AND 15 AND isfinite(move_in_date)", name="ck_application_terms"),
+        Index("ix_application_property_status", "property_id", "status"),
+        Index("uq_application_pending", "property_id", "tenant_id", unique=True,
+              postgresql_where=text("status = 'PENDING'")),
     )
     version = Column(BigInteger, nullable=False, server_default=text("1"), onupdate=text("version + 1"))
     decided_at = Column(DateTime(timezone=True))
     decision_reason = Column(String)
 
     id = Column(Integer, primary_key=True, index=True)
-    tenant_id = Column(Integer, ForeignKey("users.id"))
-    landlord_id = Column(Integer, ForeignKey("users.id"))
-    property_id = Column(Integer, ForeignKey("properties.id"))
+    tenant_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    landlord_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    property_id = Column(Integer, ForeignKey("properties.id"), nullable=False)
     
-    move_in_date = Column(DateTime)
-    occupants = Column(Integer)
+    move_in_date = Column(DateTime, nullable=False)
+    occupants = Column(Integer, nullable=False)
     message = Column(String, nullable=True)
-    status = Column(Enum(ApplicationStatus), default=ApplicationStatus.PENDING)
+    status = Column(Enum(ApplicationStatus), default=ApplicationStatus.PENDING, nullable=False)
     
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     tenant = relationship("User", foreign_keys=[tenant_id], back_populates="applications_sent")
     landlord = relationship("User", foreign_keys=[landlord_id], back_populates="applications_received")
@@ -328,3 +334,11 @@ class LegacyRentalCase(Base):
     resolved_at = Column(DateTime(timezone=True))
     resolved_by = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"))
     evidence_ref = Column(String)
+
+
+@event.listens_for(Base.metadata, "after_create")
+def install_application_guards(metadata, connection, tables, **kwargs):
+    # Only bootstrap a brand new schema. Existing installs require explicit migrations.
+    if {RentalApplication.__table__, Rental.__table__, LegacyRentalCase.__table__}.issubset(tables):
+        sql = Path(__file__).resolve().parents[1] / "migrations" / "006_atomic_applications.sql"
+        connection.exec_driver_sql(sql.read_text())

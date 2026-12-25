@@ -157,12 +157,20 @@ class ConversationResponse(BaseModel):
 # --- Rental Applications ---
 class ApplicationCreate(BaseModel):
     move_in_date: datetime
-    occupants: int
+    occupants: Annotated[int, Field(strict=True, ge=1, le=15)]
     message: Optional[str] = None
 
-class ApplicationUpdate(BaseModel):
-    # WITHDRAWN is reserved for a future applicant-only command.
-    status: Literal[ApplicationStatus.PENDING, ApplicationStatus.APPROVED, ApplicationStatus.REJECTED]
+
+class ApplicationVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Annotated[int, Field(strict=True, ge=1)]
+
+
+class ApplicationUpdate(ApplicationVersion):
+    # The existing dashboard can decide only an untouched application.
+    version: Annotated[int, Field(strict=True, ge=1)] = 1
+    status: Literal[ApplicationStatus.APPROVED, ApplicationStatus.REJECTED]
+
 
 class ApplicationResponse(ORMResponse):
     id: int
@@ -173,6 +181,10 @@ class ApplicationResponse(ORMResponse):
     status: ApplicationStatus
     created_at: datetime
     updated_at: datetime
+
+class VersionedApplicationResponse(ApplicationResponse):
+    version: int
+
 
 # === PHASE 4 NAYE SCHEMAS: Reviews ===
 class ReviewCreate(BaseModel):

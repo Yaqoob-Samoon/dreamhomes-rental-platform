@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from .. import models, schemas
 from ..core.database import get_db
 from ..dependencies import get_current_user, revoke_sessions
-from ..property_policy import complete_filter, pending_listing
+from ..property_policy import complete_filter, pending_listing, require_clear_inventory
 from .chat import manager
 
 # Prefix aur Tags set kar rahe hain taake Swagger UI mein alag nazar aaye
@@ -74,6 +74,7 @@ def moderate(db: Session, property_id: int, decision: models.PropertyStatus):
     """Both admin APIs use the same pending-review gate and existing decisions."""
     listing = pending_listing(db, property_id)
     if decision == models.PropertyStatus.PUBLISHED:
+        require_clear_inventory(db, property_id)
         listing.published_at = datetime.utcnow()
         listing.expires_at = listing.published_at + timedelta(days=30)
         event = "PROPERTY_APPROVED"

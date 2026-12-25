@@ -10,32 +10,28 @@ from .chat import manager  # Aap ke chat router se WebSocket manager import kiya
 
 router = APIRouter()
 
-# Helper Function for Internal Use
-async def create_notification(db: Session, user_id: int, type: str, message: str, related_id: int = None):
-    notif = models.Notification(
-        user_id=user_id, 
-        type=type, 
-        message=message, 
-        related_id=related_id
-    )
-    db.add(notif)
-    db.commit()
-    db.refresh(notif)
+def stage_notification(db: Session, user_id: int, kind: str, message: str, related_id: int):
+    notice = models.Notification(user_id=user_id, type=kind, message=message, related_id=related_id)
+    db.add(notice)
+    return notice
 
-    # WebSocket Real-Time Push
-    # send_json encodes the envelope once. Reuse the HTTP payload inside it.
-    ws_payload = {
-        "type": "new_notification",
-        "notification": schemas.NotificationResponse.model_validate(notif).model_dump(mode="json"),
-    }
 
-    # Manager call to push event to the connected user
+async def deliver_notification(user_id: int, payload: dict):
     try:
-        await manager.send_personal_message(ws_payload, user_id)
-    except Exception as e:
-        logging.getLogger(__name__).warning("Notification delivery failed (%s)", type(e).__name__)
+        await manager.send_personal_message({"type": "new_notification", "notification": payload}, user_id)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Notification delivery failed (%s)", type(exc).__name__)
 
-    return notif
+
+async def create_notification(db: Session, user_id: int, type: str, message: str, related_id: int = None):
+    """Standalone review notification. Application commands own their transaction."""
+    notice = stage_notification(db, user_id, type, message, related_id)
+    db.flush()
+    payload = schemas.NotificationResponse.model_validate(notice).model_dump(mode="json")
+    db.commit()
+    await deliver_notification(user_id, payload)
+    return notice
+
 
 @router.get("/", response_model=List[schemas.NotificationResponse])
 def get_notifications(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):

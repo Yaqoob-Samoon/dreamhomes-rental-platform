@@ -9,6 +9,7 @@ from test_properties import BASE, world
 ROOT = Path(__file__).resolve().parents[1]
 PHASE1 = (ROOT / "tests/fixtures/phase1_071e203.sql").read_text()
 AUDIT = (ROOT / "audits/rental_history.sql").read_text()
+ATOMIC = (ROOT / "migrations/006_atomic_applications.sql").read_text()
 MIGRATIONS = [next((ROOT / "migrations").glob(f"{n:03}_*.sql")).read_text() for n in (3, 4, 5)]
 
 
@@ -67,8 +68,10 @@ def test_upgrade_matches_fresh_metadata(schema):
         Base.metadata.drop_all(schema)
         run(PHASE1)
         assert run("SELECT enum_range(NULL::applicationstatus)::text").scalar() == "{PENDING,APPROVED,REJECTED}"
-    migrate(schema)
-    migrate(schema)
+    for _ in range(2):
+        migrate(schema)
+        with schema.begin():
+            run(ATOMIC)
     with schema.begin():
         assert catalog(schema) == fresh
         assert run("SELECT 'WITHDRAWN'::applicationstatus").scalar() == "WITHDRAWN"
@@ -246,3 +249,68 @@ def test_index_collision_aborts(schema):
         schema.exec_driver_sql("CREATE INDEX uq_rental_active ON properties(id)")
     with pytest.raises(DBAPIError, match="Unexpected rental foundation index"):
         migrate(schema)
+
+
+def phase_2d1(conn):
+    """Build a populated pre-006 database, including a tracked historical approval."""
+    with conn.begin():
+        run = conn.exec_driver_sql
+        run(PHASE1)
+        run("""INSERT INTO users(id,role) VALUES (1,'LANDLORD'), (2,'TENANT'), (3,'TENANT'), (4,'ADMIN');
+               INSERT INTO properties(id,landlord_id,status) VALUES (10,1,'PUBLISHED'), (11,1,'EXPIRED');
+               INSERT INTO rental_applications(id,property_id,tenant_id,landlord_id,status,
+                                               occupants,move_in_date,created_at,updated_at)
+               VALUES (20,10,2,1,'APPROVED',1,'2020-01-01',now(),now()),
+                      (21,11,3,1,'PENDING',2,'2020-01-01',now(),now())""")
+    migrate(conn)
+
+
+@pytest.mark.parametrize("bad_sql,reason", [
+    ("UPDATE rental_applications SET occupants=16 WHERE id=21", "Invalid historical"),
+    ("UPDATE rental_applications SET property_id=NULL WHERE id=20", "Invalid historical"),
+    ("UPDATE rental_applications SET landlord_id=3 WHERE id=21", "Invalid historical"),
+    ("UPDATE rental_applications SET status='APPROVED' WHERE id=21", "Untracked"),
+    ("INSERT INTO rental_applications(property_id, tenant_id, status) VALUES (11,3,'PENDING')",
+     "Duplicate pending"),
+    ("CREATE UNIQUE INDEX uq_application_pending ON rental_applications(id)", "Unexpected pending"),
+])
+def test_006_anomaly_rolls_back(schema, bad_sql, reason):
+    phase_2d1(schema)
+    run = schema.exec_driver_sql
+    with schema.begin():
+        run(bad_sql)
+        before = run("SELECT * FROM rental_applications ORDER BY id").all()
+        previous = catalog(schema)
+    with pytest.raises(DBAPIError, match=reason), schema.begin():
+        run(ATOMIC)
+    with schema.begin():
+        assert previous == catalog(schema)
+        assert run("SELECT * FROM rental_applications ORDER BY id").all() == before
+
+
+def test_006_populated_upgrade_and_guards(schema):
+    phase_2d1(schema)
+    run = schema.exec_driver_sql
+    with schema.begin():
+        original = run("SELECT * FROM rental_applications ORDER BY id").all()
+        holds = run("SELECT * FROM legacy_rental_cases").all()
+    for _ in range(2):
+        with schema.begin():
+            run(ATOMIC)
+    with schema.begin():
+        assert run("SELECT * FROM rental_applications ORDER BY id").all() == original
+        assert run("SELECT * FROM legacy_rental_cases").all() == holds
+        assert run("SELECT count(*) FROM rentals").scalar() == 0
+        for sql, code in [
+            ("UPDATE rental_applications SET status='PENDING', version=2 WHERE id=20", "23514"),
+            ("UPDATE rental_applications SET status='WITHDRAWN', version=2 WHERE id=21", "23514"),
+            ("UPDATE rental_applications SET occupants=0, version=2 WHERE id=21", "23514"),
+            ("""INSERT INTO rental_applications(id,property_id,tenant_id,landlord_id,status,
+                occupants,move_in_date,created_at,updated_at)
+                VALUES (22,11,3,1,'PENDING',2,'2031-01-01',now(),now())""", "23505"),
+            ("""INSERT INTO rentals(application_id,property_id,tenant_id,landlord_id,move_in_date,agreed_rent)
+                VALUES (20,10,2,1,'2031-01-01',100)""", "23514"),
+        ]:
+            with pytest.raises(IntegrityError) as conflict, schema.begin_nested():
+                run(sql)
+            assert conflict.value.orig.pgcode == code

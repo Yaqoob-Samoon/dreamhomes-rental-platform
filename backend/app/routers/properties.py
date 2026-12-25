@@ -254,10 +254,15 @@ def renew_property(
     db: Session = Depends(get_db),
     db_property: models.Property = Depends(policy.owned_listing)
 ):
+    owner_id = db_property.landlord_id
+    db_property = policy.lock_property(db, db_property.id)
+    if db_property.landlord_id != owner_id:
+        raise HTTPException(403, "Only the listing owner can renew this property")
     if db_property.status not in [models.PropertyStatus.PUBLISHED, models.PropertyStatus.EXPIRED]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only published or expired properties can be renewed.")
         
     policy.managed_view(db_property)
+    policy.require_clear_inventory(db, db_property.id)
     # Renew for another 30 days
     db_property.status = models.PropertyStatus.PUBLISHED
     db_property.expires_at = datetime.utcnow() + timedelta(days=30)
