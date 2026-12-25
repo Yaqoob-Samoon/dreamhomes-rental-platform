@@ -9,7 +9,7 @@ from .config import settings
 # ✅ NAYA: Ensure environment variables are loaded
 load_dotenv()
 
-def send_email_sync(to_email: str, subject: str, body: str):
+def send_email_sync(to_email: str, subject: str, body: str, delivery_id: str | None = None) -> bool:
     smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
     smtp_port = int(os.getenv("SMTP_PORT", 587))
     smtp_user = os.getenv("SMTP_USER")
@@ -17,23 +17,25 @@ def send_email_sync(to_email: str, subject: str, body: str):
 
     if not smtp_user or not smtp_pass:
         print("SMTP credentials missing. Email skipped.")
-        return
+        return False
 
     msg = EmailMessage()
     msg.set_content(body)
     msg['Subject'] = subject
     msg['From'] = f"DreamHomes <{smtp_user}>"
     msg['To'] = to_email
+    if delivery_id:
+        msg['Message-ID'] = f'<{delivery_id}@dreamhomes.invalid>'
 
     try:
-        server = smtplib.SMTP(smtp_server, smtp_port)
-        server.starttls()
-        server.login(smtp_user, smtp_pass)
-        server.send_message(msg)
-        server.quit()
-        logging.getLogger(__name__).info("Email sent")
+        with smtplib.SMTP(smtp_server, smtp_port, timeout=10) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_pass)
+            refused = server.send_message(msg, to_addrs=[to_email])
+        return not refused
     except Exception as e:
         logging.getLogger(__name__).error("Email delivery failed (%s)", type(e).__name__)
+        return False
 
 def send_otp_email(to_email: str, otp: str):
     subject = "Your DreamHomes Verification Code"

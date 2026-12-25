@@ -180,8 +180,8 @@ This is per-address protection. It does not limit traffic across many addresses.
 ### Rental schema foundation (Phase 2D.1)
 
 Migrations 003–005 establish storage and identify cases for reconciliation.
-Continue through 006 before starting the current application. Phase 2F uses
-these tables and constraints without another migration.
+Continue through 007 before starting the current application. Phase 2F uses
+the rental tables and constraints from 003–006.
 
 #### PostgreSQL upgrade
 
@@ -315,9 +315,8 @@ applications. Rent must be positive and exactly representable in NUMERIC(14,2).
 The reservation provides no proof of occupancy.
 
 Application changes and recipient notifications commit together after response
-validation. WebSocket and email delivery use independent best-effort background
-tasks after commit. A crash can skip external delivery. Persisted notifications
-remain readable. Durable delivery recovery is deferred to Phase 2G.
+validation. Phase 2G queues independent WebSocket and email jobs in this
+transaction. Persisted notifications remain readable during delivery failures.
 
 ### Property lifecycle (Phase 2E)
 
@@ -347,7 +346,7 @@ Use `?include_version=true` on owner detail or the admin pending queue and
 send `?version=N` on property writes. Refresh on 409. The admin dashboard
 sends this revision. Until Phase 2H, callers omitting it act on locked
 current state without protection against stale client views. Default response
-shapes are unchanged. No migration beyond 006 is required.
+shapes are unchanged. Phase 2E requires no additional migration.
 
 Run `python -m pytest -q tests/test_rental_schema.py tests/test_application_decisions.py tests/test_property_lifecycle.py`
 from `backend/` using the isolated setup above.
@@ -388,6 +387,57 @@ rentals in order. The other participant receives a persisted notice in the
 same transaction. WebSocket delivery is best effort after commit. Cancellation
 reasons and review text are excluded from notifications. Run
 `python -m pytest -q tests/test_rentals.py` using the isolated test setup.
+
+### Durable business notifications (Phase 2G)
+
+Stop API writers and schedulers, verify the backup and target database, then
+apply 007 after 006 from the repository root using the trusted search path.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 --single-transaction -f backend/migrations/007_notification_outbox.sql
+```
+
+Fresh databases create the equivalent table and index through SQLAlchemy.
+007 creates an empty outbox on upgrade. Rerunning it preserves jobs and
+never scans or backfills historical notifications. Failed transactional DDL
+rolls back. For an application rollback, stop all new workers and retain the
+table and job states. Old code cannot enqueue or drain jobs. Review outstanding
+work before restarting workers. Do not replay the notifications table.
+
+Application, property, rental and review changes insert the notification
+and its delivery jobs in one transaction. All receive WebSocket jobs.
+Application approval and rejection emails keep their own jobs. OTPs, reset
+links and chat messages stay outside this queue. Jobs store a notification
+reference, recipient ID and channel metadata. Workers recheck ownership,
+verification and blocking and resolve the current recipient before sending.
+
+After commit, an immediate dispatch targets new IDs. Each API process also
+polls every 10 seconds in batches of up to 50. Workers claim one due row at
+a time with `FOR UPDATE SKIP LOCKED`, commit a two-minute lease and release
+the database connection before network I/O. The attempt number fences stale
+workers. `available_at` is the lease deadline for LEASED rows or the earliest
+next attempt for PENDING rows. Failures back off for 30, 60, 120 and 240
+seconds. Five attempts including abandoned leases exhaust a job. Expired
+leases are recoverable by any worker. Terminal states are SENT, FAILED
+and SKIPPED (ineligible recipient). Inspect counts without reading payloads.
+
+```sql
+SELECT channel, status, count(*) FROM notification_deliveries
+GROUP BY channel, status ORDER BY channel, status;
+```
+
+Delivery is best effort with bounded retries. A crash after a send and before
+acknowledgment can cause duplicates. The stable key is notification ID plus
+channel. WebSocket clients can deduplicate by `notification.id`. SMTP retries
+reuse the Message-ID. SMTP acceptance does not guarantee inbox delivery.
+
+Sockets are process-local. A worker can only reach its own authenticated
+connections and revalidates each session. One successful local send counts
+as success. No local connection schedules a retry, which may again land on
+the wrong worker. Multiple devices can miss live events. Use the authenticated
+`GET /api/notifications/` inbox for recovery. Reading a notice is independent
+of job status. Terminal jobs are retained. No automatic purge or replay
+is configured. Run `python -m pytest -q tests/test_outbox.py` in isolation.
 
 ### Account access and session revocation
 

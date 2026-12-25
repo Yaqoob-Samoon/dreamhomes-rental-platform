@@ -239,6 +239,7 @@ def test_legacy_holds(client, world, account):
 
 @pytest.mark.parametrize("failure", ["notification", "rental", "validation", "commit"])
 def test_rollback(client, world, account, monkeypatch, failure):
+    from app import outbox
     from app.core.database import engine
     from app.routers import applications, notifications
 
@@ -266,11 +267,11 @@ def test_rollback(client, world, account, monkeypatch, failure):
     assert result.status_code == 500 and "private" not in result.text
     assert state() == before
     push.assert_not_awaited()
-    applications.send_email_sync.assert_not_called()
+    outbox.send_email_sync.assert_not_called()
 
 
 def test_delivery_after_commit(client, world, monkeypatch):
-    from app.routers import applications, notifications
+    from app.routers import notifications
 
     aid = submit(client, world)
     observed = []
@@ -281,7 +282,7 @@ def test_delivery_after_commit(client, world, monkeypatch):
         raise OSError("simulated delivery failure")
 
     monkeypatch.setattr(notifications.manager, "send_personal_message", AsyncMock(side_effect=broken))
-    monkeypatch.setattr(applications, "send_email_sync", Mock(side_effect=broken))
+    monkeypatch.setattr("app.outbox.send_email_sync", Mock(side_effect=broken))
     assert decide(client, world, aid).status_code == 200
     assert observed == [(1, 2), (1, 2)]
     assert decide(client, world, aid).status_code == 409

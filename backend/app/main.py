@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 # ✅ SessionLocal yahan import kiya gaya hai
 from .core.database import engine, Base, SessionLocal
-from . import models, property_lifecycle
+from . import models, outbox, property_lifecycle
 from .routers import auth, properties, admin, chat, applications, reviews, notifications, rentals
 
 # ✅ Naye imports APScheduler aur datetime ke liye
@@ -27,13 +27,15 @@ async def lifespan(app):
     scheduler = BackgroundScheduler()
     scheduler.add_job(check_expired_properties, 'interval', hours=1,
                       kwargs={"loop": asyncio.get_running_loop()})
+    scheduler.add_job(poll_notifications, 'interval', seconds=10,
+                      kwargs={"loop": asyncio.get_running_loop()}, max_instances=1, coalesce=True)
     scheduler.add_job(purge_expired_attempts, 'interval', hours=1)
     scheduler.start()
     try:
         yield
     finally:
         if scheduler.running:
-            scheduler.shutdown()
+            await asyncio.to_thread(scheduler.shutdown)
 
 
 app = FastAPI(
@@ -72,18 +74,22 @@ app.include_router(rentals.router, prefix="/api/rentals", tags=["Rentals"])
 app.include_router(reviews.router, prefix="/api", tags=["Reviews"]) 
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"]) 
 
-# === NAYA LOGIC: Auto-Expire Background Job ===
+def poll_notifications(loop):
+    # Wait in the scheduler thread so this worker runs only one periodic poll at once.
+    asyncio.run_coroutine_threadsafe(outbox.dispatch(), loop).result()
+
+
 def expire_property(property_id, loop=None):
     with SessionLocal.begin() as db:
-        delivery = property_lifecycle.expire_locked(db, property_id)
-    if delivery and loop is not None:
+        notification_id = property_lifecycle.expire_locked(db, property_id)
+    if notification_id and loop is not None:
         # APScheduler runs in a worker thread. WebSockets belong to the ASGI loop.
         try:
             loop.call_soon_threadsafe(
-                lambda: asyncio.create_task(notifications.deliver_notification(*delivery)))
+                lambda: asyncio.create_task(outbox.dispatch([notification_id])))
         except RuntimeError:
             logging.getLogger(__name__).warning("Expiry notification loop unavailable")
-    return delivery is not None
+    return notification_id is not None
 
 
 def check_expired_properties(loop=None):

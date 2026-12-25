@@ -9,6 +9,7 @@ from test_properties import BASE, world
 ROOT = Path(__file__).resolve().parents[1]
 PHASE1 = (ROOT / "tests/fixtures/phase1_071e203.sql").read_text()
 AUDIT = (ROOT / "audits/rental_history.sql").read_text()
+OUTBOX = (ROOT / "migrations/007_notification_outbox.sql").read_text()
 ATOMIC = (ROOT / "migrations/006_atomic_applications.sql").read_text()
 MIGRATIONS = [next((ROOT / "migrations").glob(f"{n:03}_*.sql")).read_text() for n in (3, 4, 5)]
 
@@ -72,6 +73,7 @@ def test_upgrade_matches_fresh_metadata(schema):
         migrate(schema)
         with schema.begin():
             run(ATOMIC)
+            run(OUTBOX)
     with schema.begin():
         assert catalog(schema) == fresh
         assert run("SELECT 'WITHDRAWN'::applicationstatus").scalar() == "WITHDRAWN"

@@ -347,14 +347,18 @@ def test_scheduler_push_after_commit(world, monkeypatch):
     pid = world.ids["OVERDUE"]
     seen = []
 
+    delivered = asyncio.Event()
+
     def offline(payload, user_id):
         seen.append((snapshot(pid)["status"], notices(pid, "PROPERTY_EXPIRED"), user_id))
+        delivered.set()
         raise OSError("offline")
 
     async def run():
         loop = asyncio.get_running_loop()
         await asyncio.to_thread(check_expired_properties, loop)
         await asyncio.to_thread(check_expired_properties, loop)
+        await asyncio.wait_for(delivered.wait(), timeout=5)
 
     monkeypatch.setattr(notifications.manager, "send_personal_message", AsyncMock(side_effect=offline))
     asyncio.run(run())

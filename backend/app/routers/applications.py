@@ -1,5 +1,4 @@
 """Application commands serialize on the property and publish only committed events."""
-import logging
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -12,9 +11,9 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas, property_policy as policy
 from ..core.database import get_db
-from ..core.email import send_email_sync
+from .. import outbox
 from ..dependencies import authenticate, get_current_user, oauth2_scheme
-from .notifications import deliver_notification, stage_notification
+from .notifications import stage_notification
 
 router = APIRouter()
 Application = models.RentalApplication
@@ -60,24 +59,10 @@ def lock_participants(db, token, actor, tenant_id, owner_id, property_id):
     return listing, participants[tenant_id]
 
 
-def send_decision_email(address, subject, message):
-    try:
-        send_email_sync(address, subject, message)
-    except Exception as exc:
-        logging.getLogger(__name__).warning("Application email failed (%s)", type(exc).__name__)
-
-
-def finish(db, tasks, app, notices, emails=()):
+def finish(db, tasks, app, notices):
     db.flush()
     result = schemas.ApplicationResponse.model_validate(app)
-    deliveries = [(n.user_id, schemas.NotificationResponse.model_validate(n).model_dump(mode="json"))
-                  for n in notices]
-    db.commit()
-    # No expired ORM instances or open request transactions during delivery.
-    for recipient, payload in deliveries:
-        tasks.add_task(deliver_notification, recipient, payload)
-    for email in emails:
-        tasks.add_task(send_decision_email, *email)
+    outbox.commit(db, tasks, notices)
     return result
 
 
@@ -178,9 +163,7 @@ def decide(db, token, actor, application_id, version, decision, tasks):
                 raise HTTPException(409, "Application ownership mismatch")
 
         now = datetime.now(timezone.utc)
-        notices, emails = [], []
-        recipients = dict(db.query(models.User.id, models.User.email).filter(
-            models.User.id.in_([row.tenant_id for row in rows])).all())
+        notices = []
         for row in rows:
             row.status = decision if row is app else Status.REJECTED
             row.decided_at = now
@@ -192,9 +175,9 @@ def decide(db, token, actor, application_id, version, decision, tasks):
             else:
                 recipient = row.tenant_id
                 message = f"Your application for property #{pid} has been {row.status.value.lower()}."
-                if recipients.get(recipient):
-                    emails.append((recipients[recipient], f"Application {row.status.value.capitalize()}", message))
-            notices.append(stage_notification(db, recipient, "APPLICATION_STATUS", message, pid))
+            subject = None if withdrawing else f"Application {row.status.value.capitalize()}"
+            notices.append(stage_notification(db, recipient, "APPLICATION_STATUS", message, pid,
+                                              email_subject=subject))
 
         if approving:
             # Establish the approved composite FK target before inserting its reservation.
@@ -202,7 +185,7 @@ def decide(db, token, actor, application_id, version, decision, tasks):
             db.add(models.Rental(application_id=app.id, tenant_id=tenant.id, landlord_id=actor.id,
                                  property_id=pid, agreed_rent=rent, move_in_date=app.move_in_date.date()))
             listing.status = models.PropertyStatus.RENTED
-        return finish(db, tasks, app, notices, emails)
+        return finish(db, tasks, app, notices)
 
 
 @router.put("/{application_id}/status", response_model=schemas.ApplicationResponse)

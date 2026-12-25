@@ -21,7 +21,7 @@ def world(client, monkeypatch):
     from app.core.database import SessionLocal
     from app.core.security import create_access_token
 
-    monkeypatch.setattr("app.routers.applications.send_email_sync", Mock())
+    monkeypatch.setattr("app.outbox.send_email_sync", Mock(return_value=True))
     with SessionLocal() as db:
         def actor(name, role):
             email = f"{name}@example.com"

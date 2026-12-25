@@ -46,6 +46,7 @@ class ConnectionManager:
     async def revalidate(self, user_id, message=None):
         # Recheck each socket immediately before delivery. The set can change
         # during the DB call, so only use sockets still registered afterward.
+        delivered = False
         for socket, token in list(self.active_connections.get(user_id, {}).items()):
             try:
                 authorized = await run_in_threadpool(socket_user_id, token) == user_id
@@ -56,11 +57,13 @@ class ConnectionManager:
             elif message is not None and socket in self.active_connections.get(user_id, {}):
                 try:
                     await socket.send_json(message)
+                    delivered = True
                 except (WebSocketDisconnect, OSError):
                     self.disconnect(user_id, socket)
+        return delivered
 
     async def send_personal_message(self, message, user_id):
-        await self.revalidate(user_id, message)
+        return await self.revalidate(user_id, message)
 
 
 manager = ConnectionManager()

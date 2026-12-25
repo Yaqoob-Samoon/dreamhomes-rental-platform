@@ -248,6 +248,29 @@ class Notification(Base):
     user = relationship("User")
 
 
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        CheckConstraint("(channel = 'WEBSOCKET' AND subject IS NULL) OR "
+                        "(channel = 'EMAIL' AND subject IS NOT NULL AND subject IN "
+                        "('Application Approved', 'Application Rejected'))", name="ck_delivery_channel"),
+        CheckConstraint("status IN ('PENDING','LEASED','SENT','FAILED','SKIPPED')", name="ck_delivery_status"),
+        CheckConstraint("attempts >= 0", name="ck_delivery_attempts"),
+        Index("ix_delivery_due", "available_at", "notification_id", "channel",
+              postgresql_where=text("status IN ('PENDING','LEASED')")),
+    )
+
+    notification_id = Column(Integer, ForeignKey("notifications.id", ondelete="CASCADE"), primary_key=True)
+    channel = Column(String, primary_key=True)
+    recipient_id = Column(Integer, nullable=False)
+    subject = Column(String)
+    status = Column(String, nullable=False, server_default="PENDING")
+    attempts = Column(Integer, nullable=False, server_default=text("0"))
+    # For a leased job this is the lease expiry, otherwise the next retry.
+    available_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    notification = relationship("Notification")
+
+
 class Rental(Base):
     __tablename__ = "rentals"
     __table_args__ = (

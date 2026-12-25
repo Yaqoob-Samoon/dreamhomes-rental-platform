@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 from . import models, property_policy as policy, schemas
 from .core.database import get_db
 from .dependencies import authenticate, oauth2_scheme
-from .routers.notifications import deliver_notification, stage_notification
+from . import outbox
+from .routers.notifications import stage_notification
 
 Status = models.PropertyStatus
 EDIT_TARGET = {
@@ -81,11 +82,7 @@ def material_edit(db, listing):
 def commit_change(db, listing, notices, tasks):
     db.flush()
     result = policy.managed_view(listing)
-    deliveries = [(n.user_id, schemas.NotificationResponse.model_validate(n).model_dump(mode="json"))
-                  for n in notices]
-    db.commit()
-    for uid, payload in deliveries:
-        tasks.add_task(deliver_notification, uid, payload)
+    outbox.commit(db, tasks, notices)
     return result
 
 
@@ -141,4 +138,4 @@ def expire_locked(db, property_id):
     notice = stage_notification(db, listing.landlord_id, "PROPERTY_EXPIRED",
                                 f"Listing #{property_id} expired. You may renew it.", property_id)
     db.flush()
-    return notice.user_id, schemas.NotificationResponse.model_validate(notice).model_dump(mode="json")
+    return schemas.NotificationResponse.model_validate(notice).id

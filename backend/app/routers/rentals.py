@@ -8,7 +8,8 @@ from .. import models, property_policy as policy, schemas
 from ..core.database import get_db
 from ..dependencies import get_current_user, oauth2_scheme
 from .applications import KARACHI, command, lock_participants
-from .notifications import deliver_notification, stage_notification
+from .. import outbox
+from .notifications import stage_notification
 
 router = APIRouter()
 Rental = models.Rental
@@ -64,10 +65,7 @@ def locked_rental(db, token, actor, rental_id, version, property_id=None):
 
 def commit_notice(db, tasks, result, recipient, kind, message, pid):
     notice = stage_notification(db, recipient, kind, message, pid)
-    db.flush()
-    payload = schemas.NotificationResponse.model_validate(notice).model_dump(mode="json")
-    db.commit()
-    tasks.add_task(deliver_notification, recipient, payload)
+    outbox.commit(db, tasks, [notice])
     return result
 
 
