@@ -1,15 +1,27 @@
-import { useState } from 'react';
-import { X, Calendar, Users, MessageSquare, Loader2, CheckCircle } from 'lucide-react';
+import { useRef, useState, useEffect } from 'react';
+import { X, Calendar, Users, MessageSquare, Loader2 } from 'lucide-react';
 import api from '../api';
 
+import { useNavigate } from 'react-router-dom';
+import { karachiDate, requestError } from '../workflows';
+
 const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
+  const navigate = useNavigate();
+  const pending = useRef(false);
   const [formData, setFormData] = useState({
     move_in_date: '',
     occupants: 1,
     message: ''
   });
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState({ type: '', text: '' });
+  const [error, setError] = useState('');
+  const dialog = useRef(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    return () => element.close();
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -19,39 +31,41 @@ const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
     setLoading(true);
-    setStatus({ type: '', text: '' });
+    setError('');
 
     try {
       await api.post(`/applications/${propertyId}`, {
-        move_in_date: new Date(formData.move_in_date).toISOString(),
+        move_in_date: formData.move_in_date + "T00:00:00",
         occupants: parseInt(formData.occupants),
         message: formData.message
       });
-      setStatus({ type: 'success', text: 'Application submitted successfully! The landlord will review it soon.' });
-      setTimeout(() => {
-        onClose();
-        setStatus({ type: '', text: '' });
-      }, 3000);
+      navigate('/dashboard?tab=applications&property=' + propertyId);
     } catch (err) {
-      setStatus({ 
-        type: 'error', 
-        text: err.response?.data?.detail || 'Failed to submit application. Please try again.' 
-      });
+      if ([404, 409].includes(err.response?.status)) {
+        navigate('/dashboard?tab=applications&property=' + propertyId, { state: { error: requestError(err) } });
+      } else {
+        pending.current = false;
+        setError(requestError(err));
+      }
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm transition-opacity">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-300">
+    <dialog ref={dialog} aria-label="Apply for rental"
+      onCancel={event => { event.preventDefault(); if (!loading) onClose(); }}
+      className="m-auto rounded-3xl w-[92vw] max-w-lg backdrop:bg-gray-900/60">
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in duration-300">
         
         {/* Header */}
         <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-4 flex justify-between items-center">
           <h3 className="text-xl font-bold text-white">Apply for Rental</h3>
           <button 
-            onClick={onClose} 
+            onClick={onClose} disabled={loading} aria-label="Close application"
             className="text-white/80 hover:text-white hover:bg-white/20 p-1.5 rounded-full transition"
           >
             <X className="w-5 h-5" />
@@ -64,12 +78,7 @@ const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
             You are applying for <span className="font-bold text-gray-900">{propertyTitle}</span>. Please fill out the details below.
           </p>
 
-          {status.text && (
-            <div className={`p-4 rounded-xl mb-6 text-sm flex items-start gap-3 ${status.type === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-              {status.type === 'success' && <CheckCircle className="w-5 h-5 mt-0.5 flex-shrink-0" />}
-              <p className="font-medium">{status.text}</p>
-            </div>
-          )}
+          {error && <p role="alert" className="p-4 rounded-xl mb-6 text-sm bg-red-50 text-red-700">{error}</p>}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             {/* Move-in Date */}
@@ -79,7 +88,7 @@ const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
                 <Calendar className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
                 <input 
                   type="date" 
-                  name="move_in_date"
+                  name="move_in_date" min={karachiDate()} aria-label="Expected move-in date"
                   required
                   value={formData.move_in_date}
                   onChange={handleChange}
@@ -95,7 +104,7 @@ const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
                 <Users className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
                 <input 
                   type="number" 
-                  name="occupants"
+                  name="occupants" aria-label="Number of occupants"
                   min="1"
                   max="15"
                   required
@@ -112,7 +121,7 @@ const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
               <div className="relative">
                 <MessageSquare className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
                 <textarea 
-                  name="message"
+                  name="message" aria-label="Message to landlord"
                   rows="3"
                   value={formData.message}
                   onChange={handleChange}
@@ -126,14 +135,14 @@ const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
             <div className="flex gap-3 pt-4">
               <button 
                 type="button" 
-                onClick={onClose}
+                onClick={onClose} disabled={loading}
                 className="w-1/3 px-4 py-3 text-gray-700 font-semibold bg-gray-100 hover:bg-gray-200 rounded-xl transition"
               >
                 Cancel
               </button>
               <button 
                 type="submit" 
-                disabled={loading || status.type === 'success'}
+                disabled={loading}
                 className="w-2/3 px-4 py-3 text-white font-semibold bg-blue-600 hover:bg-blue-700 rounded-xl shadow-lg hover:shadow-blue-600/30 transition flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
               >
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Submit Application'}
@@ -142,7 +151,7 @@ const ApplicationModal = ({ isOpen, onClose, propertyId, propertyTitle }) => {
           </form>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };
 

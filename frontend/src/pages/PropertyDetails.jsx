@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import api from '../api';
 import {
   MapPin, Bed, Bath, ArrowLeft, CheckCircle,
-  XCircle, MessageSquare, Heart, Building2, Share2,
+  XCircle, Heart, Building2, Share2,
   Grid, Star, Maximize
 } from 'lucide-react';
 import { jwtDecode } from 'jwt-decode';
@@ -31,11 +31,7 @@ const PropertyDetailsContent = () => {
   const [showGallery, setShowGallery] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
-  // Review Form State
-  const [reviewForm, setReviewForm] = useState({ rating: 5, comment: '' });
-  const [submittingReview, setSubmittingReview] = useState(false);
-  const [reviewError, setReviewError] = useState('');
-
+  const [pending, setPending] = useState(false);
   const token = localStorage.getItem('token');
   let isTenant = false;
   let currentUserId = null;
@@ -45,7 +41,7 @@ const PropertyDetailsContent = () => {
       const decoded = jwtDecode(token);
       isTenant = decoded.role === 'TENANT';
       currentUserId = decoded.id || decoded.sub;
-    } catch (e) {
+    } catch {
       console.error("Invalid token");
     }
   }
@@ -63,7 +59,8 @@ const PropertyDetailsContent = () => {
       setReviews(reviewsResponse.data);
 
       if (isTenant) {
-        const favResponse = await api.get('/properties/me/favorites');
+        const [favResponse, apps] = await Promise.all([api.get('/properties/me/favorites'), api.get('/applications/me')]);
+        setPending(apps.data.some(a => a.property_id === Number(id) && a.status === 'PENDING'));
         const isSaved = favResponse.data.some(p => p.id === parseInt(id));
         setIsFavorite(isSaved);
       }
@@ -93,7 +90,7 @@ const PropertyDetailsContent = () => {
 
     try {
       await api.post(`/properties/${id}/favorite`);
-    } catch (error) {
+    } catch {
       setIsFavorite(previousState);
       alert("Failed to update favorite.");
     }
@@ -123,24 +120,6 @@ const PropertyDetailsContent = () => {
     setShowApplyModal(true);
   };
 
-  const submitReview = async (e) => {
-    e.preventDefault();
-    if (!reviewForm.comment.trim()) return;
-    setSubmittingReview(true);
-    setReviewError('');
-
-    try {
-      const res = await api.post(`/properties/${id}/reviews`, reviewForm);
-      setReviews([res.data, ...reviews]);
-      setReviewForm({ rating: 5, comment: '' });
-    } catch (err) {
-      setReviewError(err.response?.data?.detail || 'Failed to submit review.');
-    } finally {
-      setSubmittingReview(false);
-    }
-  };
-
-  const hasReviewed = reviews.some(r => r.is_mine);
   const averageRating = reviews.length > 0
     ? (reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(1)
     : 0;
@@ -290,19 +269,14 @@ const PropertyDetailsContent = () => {
             reviews={reviews}
             averageRating={averageRating}
             isTenant={isTenant}
-            hasReviewed={hasReviewed}
-            propertyStatus={property.status}
-            reviewForm={reviewForm}
-            setReviewForm={setReviewForm}
-            submitReview={submitReview}
-            submittingReview={submittingReview}
-            reviewError={reviewError}
+            propertyId={property.id}
           />
         </div>
 
         {/* RIGHT COLUMN: STICKY ACTION CARD */}
         <StickyActionCard
           property={property}
+          applyLabel={pending ? 'Application pending' : token && !isTenant ? 'Tenants only' : ''}
           onApply={handleApplyClick}
           onContact={handleContactClick}
         />
@@ -324,7 +298,7 @@ const PropertyDetailsContent = () => {
         </div>
       )}
 
-      <ApplicationModal isOpen={showApplyModal} onClose={() => setShowApplyModal(false)} propertyId={property.id} propertyTitle={property.title} />
+      <ApplicationModal key={property.id} isOpen={showApplyModal} onClose={() => setShowApplyModal(false)} propertyId={property.id} propertyTitle={property.title} />
 
       {showGallery && property.images && property.images.length > 0 && (
         <ImageGalleryModal

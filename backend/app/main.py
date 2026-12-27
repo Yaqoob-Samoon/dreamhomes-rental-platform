@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 # ✅ SessionLocal yahan import kiya gaya hai
 from .core.database import engine, Base, SessionLocal
 from . import models, outbox, property_lifecycle
-from .routers import auth, properties, admin, chat, applications, reviews, notifications, rentals
+from .routers import auth, properties, admin, chat, applications, reviews, notifications, rentals, dashboard
 
 # ✅ Naye imports APScheduler aur datetime ke liye
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -70,6 +70,7 @@ app.include_router(properties.router, prefix="/api/properties", tags=["Propertie
 app.include_router(admin.router, prefix="/api", tags=["Admin Moderation"]) 
 app.include_router(chat.router, prefix="/api")
 app.include_router(applications.router, prefix="/api/applications", tags=["Applications"])
+app.include_router(dashboard.router, prefix="/api", tags=["Dashboard"])
 app.include_router(rentals.router, prefix="/api/rentals", tags=["Rentals"])
 app.include_router(reviews.router, prefix="/api", tags=["Reviews"]) 
 app.include_router(notifications.router, prefix="/api/notifications", tags=["Notifications"]) 

@@ -18,17 +18,19 @@ from ..core.database import get_db
 from ..dependencies import get_current_user, oauth2_scheme
 
 router = APIRouter()
+ManagedView = schemas.VersionedManagedPropertyResponse | schemas.ManagedPropertyResponse
 
-@router.post("/", response_model=schemas.ManagedPropertyResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=ManagedView, status_code=status.HTTP_201_CREATED)
 def create_property(
-    property: schemas.PropertyCreate, 
+    property: schemas.PropertyCreate,
+    include_version: bool = False,
     db: Session = Depends(get_db), 
     current_user: models.User = Depends(policy.landlord)
 ):
     new_property = models.Property(**property.model_dump(), landlord_id=current_user.id)
     db.add(new_property)
     db.flush()
-    result = policy.managed_view(new_property)
+    result = policy.managed_view(new_property, include_version)
     db.commit()
     return result
 
@@ -83,12 +85,9 @@ def get_my_favorites(
     return favorited_properties
 
 @router.get("/me/managed/{property_id}",
-            response_model=schemas.VersionedManagedPropertyResponse | schemas.ManagedPropertyResponse)
+            response_model=ManagedView)
 def get_managed_property(include_version: bool = False, listing: models.Property = Depends(policy.owned_listing)):
-    view = policy.managed_view(listing)
-    if include_version:
-        return schemas.VersionedManagedPropertyResponse(**view.model_dump(), version=listing.version)
-    return view
+    return policy.managed_view(listing, include_version)
 
 
 @router.get("/{property_id}", response_model=schemas.PublicPropertyResponse)
@@ -96,21 +95,22 @@ def get_property(property_id: int, db: Session = Depends(get_db)):
     return policy.require_public(db, property_id)
 
 
-@router.put("/{property_id}", response_model=schemas.ManagedPropertyResponse)
+@router.put("/{property_id}", response_model=ManagedView)
 def update_property(
     property_update: schemas.PropertyUpdate,
     tasks: BackgroundTasks,
+    include_version: bool = False,
     db: Session = Depends(get_db),
     listing: models.Property = Depends(lifecycle.owner_write),
 ):
     lifecycle.check_editable(listing)
     changes = {k: v for k, v in property_update.items() if getattr(listing, k) != v}
     if not changes:
-        return policy.managed_view(listing)
+        return policy.managed_view(listing, include_version)
     for key, value in changes.items():
         setattr(listing, key, value)
     notices = lifecycle.material_edit(db, listing)
-    return lifecycle.commit_change(db, listing, notices, tasks)
+    return lifecycle.commit_change(db, listing, notices, tasks, include_version)
 
 
 @router.delete("/{property_id}", status_code=status.HTTP_204_NO_CONTENT)

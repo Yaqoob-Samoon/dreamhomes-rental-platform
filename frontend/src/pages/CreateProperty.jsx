@@ -54,11 +54,13 @@ const CreateProperty = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError('');
     setIsSubmitting(true);
+    let created;
 
     try {
-      const propertyResponse = await api.post('/properties/', {
+      const propertyResponse = await api.post('/properties/?include_version=true', {
         ...formData,
         rent: parseFloat(formData.rent),
         area: parseFloat(formData.area),
@@ -67,6 +69,7 @@ const CreateProperty = () => {
       });
 
       const newPropertyId = propertyResponse.data.id;
+      created = newPropertyId;
 
       if (images.length > 0) {
         const imageFormData = new FormData();
@@ -75,14 +78,18 @@ const CreateProperty = () => {
         });
 
         await api.post(`/properties/${newPropertyId}/images`, imageFormData, {
-          headers: {
-            'Content-Type': 'multipart/form-data',
-          },
+          params: { version: propertyResponse.data.version },
         });
       }
 
-      navigate('/');
+      navigate('/dashboard?tab=properties&property=' + created);
     } catch (err) {
+      if (created) {
+        navigate('/dashboard?tab=properties&property=' + created, {
+          state: { error: 'Draft saved. Check the listing before uploading photos again.' },
+        });
+        return;
+      }
       const backendError = err.response?.data?.detail;
       const errorMessage = Array.isArray(backendError) 
         ? `${backendError[0].loc.join('.')} : ${backendError[0].msg}` 

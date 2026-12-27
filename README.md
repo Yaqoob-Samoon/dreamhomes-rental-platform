@@ -293,10 +293,8 @@ future cycle. Reviews are scoped to individual rentals.
   List, creation and decision response shapes stay unchanged.
 - `PUT /api/applications/{application_id}/status` accepts
   `{"status":"APPROVED","version":1}` or `REJECTED` from the owner.
-  For the existing dashboard only, a missing version defaults to **1**.
-  It cannot bypass a later revision. New clients should always send the
-  version they read. The current dashboard has no withdrawal control
-  or dedicated withdrawn badge yet.
+  For older clients, a missing version defaults to **1**. It cannot bypass a
+  later revision. The dashboard sends the version it read.
 - `PUT /api/applications/{application_id}/withdraw` requires the applicant
   and an explicit body such as `{"version":1}`. Only pending decisions can
   change. Rejected and withdrawn applications remain visible in history.
@@ -344,7 +342,7 @@ the batch. Failed saves may leave unreferenced uploads at the provider.
 
 Use `?include_version=true` on owner detail or the admin pending queue and
 send `?version=N` on property writes. Refresh on 409. The admin dashboard
-sends this revision. Until Phase 2H, callers omitting it act on locked
+sends this revision. Older callers omitting it act on locked
 current state without protection against stale client views. Default response
 shapes are unchanged. Phase 2E requires no additional migration.
 
@@ -380,7 +378,7 @@ Send `rental_id`, the rental `version`, an integer `rating` from 1 to 5 and
 a string `comment`. A CONFIRMED or COMPLETED rental allows one review,
 even while the property is hidden. Only public listings show reviews.
 The public `verification` field distinguishes VERIFIED from LEGACY_UNVERIFIED.
-The old review form lacks the required identifiers until Phase 2H.
+Submit reviews from My Rentals, including while a property is hidden.
 
 Writers lock participants by ID, the property, reconciliation cases and
 rentals in order. The other participant receives a persisted notice in the
@@ -438,6 +436,31 @@ the wrong worker. Multiple devices can miss live events. Use the authenticated
 `GET /api/notifications/` inbox for recovery. Reading a notice is independent
 of job status. Terminal jobs are retained. No automatic purge or replay
 is configured. Run `python -m pytest -q tests/test_outbox.py` in isolation.
+
+### Marketplace dashboard (Phase 2H)
+
+Deploy the backend before the frontend. No schema or package change is
+required beyond Phase 2G. Authenticated tenants and landlords read
+`GET /api/dashboard` for their own applications, rentals and, for landlords,
+managed listings. The response includes versions, permitted actions and known
+decision codes. Controls reflect the last refresh. The API checks eligibility
+again under lock. Refresh after a conflict and review the new state before
+submitting another decision. The client never retries a stale write.
+
+Property creation and edits accept `?include_version=true` to return the saved
+revision for subsequent image uploads. Details and photos are separate
+transactions. Check the saved draft after a partial failure. Older clients
+without version support can still miss concurrent edits. Historical decisions
+without a recognized reason display a fallback. An approval without a rental
+record does not enable move-in confirmation or a verified review.
+
+Notification links open the appropriate private dashboard tab or moderation
+queue. Existing notices identify properties, so repeated cycles for one
+property appear together. The inbox merges live and persisted events by ID
+on connection, reconnection and opening the menu. WebSockets remain
+process-local. Refresh the dashboard to see other participants' latest actions.
+Run `node --test tests/*.test.js` from `frontend/` and the isolated backend
+checks in `tests/test_dashboard.py` from `backend/`.
 
 ### Account access and session revocation
 

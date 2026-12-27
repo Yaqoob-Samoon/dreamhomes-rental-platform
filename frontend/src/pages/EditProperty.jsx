@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../api';
+import { allowed, requestError } from '../workflows';
 import { 
-  ArrowLeft, Home as HomeIcon, MapPin, DollarSign, 
+  ArrowLeft, Home as HomeIcon, MapPin,
   List, Loader2, Image as ImageIcon, Trash2, 
   UploadCloud, X, AlertCircle, Save 
 } from 'lucide-react';
@@ -21,6 +22,9 @@ const EditProperty = () => {
   const [newImageFiles, setNewImageFiles] = useState([]);
   const [imagePreviewUrls, setImagePreviewUrls] = useState([]);
   
+  const [revision, setRevision] = useState(0);
+  const [version, setVersion] = useState(null);
+  const pending = useRef(false);
   const [loadedId, setLoadedId] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [error, setError] = useState('');
@@ -30,9 +34,14 @@ const EditProperty = () => {
     let active = true;
     const fetchPropertyDetails = async () => {
       try {
-        const response = await api.get(`/properties/me/managed/${id}`);
+        const response = await api.get('/dashboard');
         if (!active) return;
-        const prop = response.data;
+        const prop = response.data.properties.find(row => row.id === Number(id));
+        if (!allowed(prop, 'edit')) {
+          setLoadError('This listing is unavailable for editing.');
+          return;
+        }
+        setVersion(prop.version);
         setFormData({
           title: prop.title, property_type: prop.property_type, city: prop.city,
           location: prop.location, rent: prop.rent, area: prop.area,
@@ -52,7 +61,7 @@ const EditProperty = () => {
     };
     fetchPropertyDetails();
     return () => { active = false; };
-  }, [id]);
+  }, [id, revision]);
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -71,28 +80,45 @@ const EditProperty = () => {
     setImagePreviewUrls(prev => prev.filter((_, index) => index !== indexToRemove));
   };
 
-  const handleDeleteExistingImage = async (imageId) => {
-    if (window.confirm("Are you sure you want to delete this image permanently?")) {
-      try {
-        await api.delete(`/properties/${id}/images/${imageId}`);
-        setExistingImages(prev => prev.filter(img => img.id !== imageId));
-      } catch (err) {
-        alert("Failed to delete image.");
-      }
+  const reload = err => {
+    setError(requestError(err) + ' Reloading saved details. Check for partial saves before continuing.');
+    setLoadedId(null);
+    imagePreviewUrls.forEach(url => URL.revokeObjectURL(url));
+    setImagePreviewUrls([]);
+    setNewImageFiles([]);
+    setRevision(value => value + 1);
+  };
+
+  const handleDeleteExistingImage = async imageId => {
+    if (pending.current || !window.confirm('Delete this photo? This changes the listing and rejects pending applications.')) return;
+    pending.current = true;
+    setIsSubmitting(true);
+    try {
+      await api.delete(`/properties/${id}/images/${imageId}`, { params: { version } });
+      // An image deletion advances the property exactly once. Keep later concurrent edits stale.
+      setVersion(version + 1);
+      setExistingImages(prev => prev.filter(img => img.id !== imageId));
+    } catch (err) {
+      reload(err);
+    } finally {
+      pending.current = false;
+      setIsSubmitting(false);
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
     setError('');
     setIsSubmitting(true);
 
     try {
-      await api.put(`/properties/${id}`, {
+      const saved = await api.put(`/properties/${id}`, {
         ...formData,
         rent: parseFloat(formData.rent), area: parseFloat(formData.area),
         bedrooms: parseInt(formData.bedrooms), bathrooms: parseInt(formData.bathrooms)
-      });
+      }, { params: { version, include_version: true } });
 
       if (newImageFiles.length > 0) {
         const imageFormData = new FormData();
@@ -100,14 +126,15 @@ const EditProperty = () => {
           imageFormData.append('files', file);
         });
         await api.post(`/properties/${id}/images`, imageFormData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
+          params: { version: saved.data.version }
         });
       }
       
-      navigate('/dashboard');
+      navigate('/dashboard?tab=properties&property=' + id);
     } catch (err) {
-      const detail = err.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : 'Check your listing details and try again.');
+      if (err.response?.status === 422) setError(requestError(err));
+      else reload(err);
+      pending.current = false;
     } finally {
       setIsSubmitting(false);
     }
@@ -143,12 +170,12 @@ const EditProperty = () => {
         </Link>
         <div>
           <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Edit listing</h1>
-          <p className="text-slate-500 mt-1 text-sm">Update property details and manage your photos.</p>
+          <p className="text-slate-500 mt-1 text-sm">Changing details or photos rejects pending applications. Published listings return to moderation. Corrected rejected or expired listings become drafts and must be submitted again.</p>
         </div>
       </div>
 
       {error && (
-        <div className="bg-red-50 text-red-600 p-4 rounded-xl mb-8 border border-red-100 flex items-center gap-2 font-medium text-sm">
+        <div role="alert" className="bg-red-50 text-red-600 p-4 rounded-xl mb-8 border border-red-100 flex items-center gap-2 font-medium text-sm">
           <AlertCircle className="w-5 h-5 shrink-0" />
           {error}
         </div>
@@ -175,7 +202,7 @@ const EditProperty = () => {
                     <img src={img.image_url} alt="Property" className="w-full h-full object-cover" />
                     <button 
                       type="button" 
-                      onClick={() => handleDeleteExistingImage(img.id)}
+                      disabled={isSubmitting} onClick={() => handleDeleteExistingImage(img.id)}
                       className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 transition-colors flex items-center justify-center"
                       aria-label="Delete image"
                     >

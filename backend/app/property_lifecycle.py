@@ -79,9 +79,9 @@ def material_edit(db, listing):
     return notices
 
 
-def commit_change(db, listing, notices, tasks):
+def commit_change(db, listing, notices, tasks, include_version=False):
     db.flush()
-    result = policy.managed_view(listing)
+    result = policy.managed_view(listing, include_version)
     outbox.commit(db, tasks, notices)
     return result
 

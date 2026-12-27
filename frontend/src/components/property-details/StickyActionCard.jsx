@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { FileText, MessageSquare, Sparkles, Loader2 } from 'lucide-react';
 import api from '../../api';
 
-const StickyActionCard = ({ property, onApply, onContact }) => {
+const StickyActionCard = ({ property, onApply, onContact, applyLabel }) => {
   const isAvailable = property.status === 'PUBLISHED';
   
   const [aiPrediction, setAiPrediction] = useState(null);
@@ -48,15 +48,15 @@ const StickyActionCard = ({ property, onApply, onContact }) => {
         <div className="space-y-3 mb-6">
           <button
             onClick={onApply}
-            disabled={!isAvailable}
+            disabled={!isAvailable || Boolean(applyLabel)}
             className={`w-full py-3.5 px-4 rounded-xl font-medium flex items-center justify-center gap-2 transition-all duration-200 text-sm ${
-              isAvailable
+              isAvailable && !applyLabel
                 ? 'bg-[#1B1B18] text-white hover:bg-[#3F6652] shadow-sm active:scale-[0.98]'
                 : 'bg-[#FAF8F4] text-[#C3BDAC] border border-[#E7E2D9] cursor-not-allowed'
             }`}
           >
             <FileText className="w-4 h-4" />
-            {isAvailable ? 'Apply for this property' : 'Not Available'}
+            {applyLabel || (isAvailable ? 'Apply for this property' : 'Not Available')}
           </button>
 
           <button

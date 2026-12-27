@@ -26,10 +26,11 @@ def complete_filter():
     )
 
 
-def managed_view(listing):
+def managed_view(listing, include_version=False):
     """Validate after authorization, including proposed repairs before commit."""
     try:
-        return schemas.ManagedPropertyResponse.model_validate(listing)
+        view = schemas.VersionedManagedPropertyResponse if include_version else schemas.ManagedPropertyResponse
+        return view.model_validate(listing)
     except ValidationError:
         raise HTTPException(409, "Listing is incomplete and requires repair.") from None
 

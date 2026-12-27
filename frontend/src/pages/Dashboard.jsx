@@ -1,126 +1,87 @@
-import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../api';
-import { jwtDecode } from 'jwt-decode';
+import RentalCard from '../components/RentalCard';
+import { allowed, command, decisionReason, requestError } from '../workflows';
 import { 
   Home, Edit, Trash2, Plus, Loader2, MapPin, 
   CheckCircle, XCircle, FileText, Clock, Users, Calendar, Building, Send, RotateCw
 } from 'lucide-react';
 import RecommendedProperties from '../components/RecommendedProperties';
 
-const Dashboard = () => {
-  const navigate = useNavigate();
-  const [properties, setProperties] = useState([]);
-  const [applications, setApplications] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  
-  const [activeTab, setActiveTab] = useState('properties');
-  const [userRole, setUserRole] = useState(null);
+function Dashboard() {
+  const location = useLocation();
+  return <DashboardView key={location.key} />;
+}
+
+function DashboardView() {
+  const [params, setParams] = useSearchParams();
+  const [data, setData] = useState(null);
+  const { state } = useLocation();
+  const [error, setError] = useState(state?.error || '');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const pending = useRef(false);
+  const refresh = () => {
+    setData(null);
+    setLoadFailed(false);
+    setRevision(value => value + 1);
+  };
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      navigate('/login');
-      return;
-    }
-
-    try {
-      const decoded = jwtDecode(token);
-      setUserRole(decoded.role);
-      
-      if (decoded.role === 'TENANT') {
-        setActiveTab('applications');
+    const controller = new AbortController();
+    api.get('/dashboard', { signal: controller.signal }).then(response => {
+      if (!controller.signal.aborted) setData(response.data);
+    }).catch(err => {
+      if (!controller.signal.aborted) {
+        setLoadFailed(true);
+        setError(requestError(err));
       }
-      
-      fetchDashboardData(decoded.role);
-    } catch {
-      console.error("Invalid token");
-      navigate('/login');
-    }
-  }, [navigate]);
+    });
+    return () => controller.abort();
+  }, [revision]);
 
-  const fetchDashboardData = async (role) => {
-    setLoading(true);
+  const submit = async (kind, record, action, fields) => {
+    if (pending.current) return;
+    if (action === 'delete' && !window.confirm('Permanently delete this listing?')) return;
+    pending.current = true;
+    setBusy(true);
     setError('');
     try {
-      if (role === 'LANDLORD') {
-        const [propsRes, appsRes] = await Promise.all([
-          api.get('/properties/me/managed'),
-          api.get('/applications/managed')
-        ]);
-        setProperties(propsRes.data);
-        setApplications(appsRes.data);
-      } else if (role === 'TENANT') {
-        const appsRes = await api.get('/applications/me');
-        setApplications(appsRes.data);
-      }
+      await api.request(command(kind, record, action, fields));
     } catch (err) {
-      setError('Failed to load dashboard data.');
-      console.error("Request failed", err?.response?.status);
+      setError(requestError(err));
     } finally {
-      setLoading(false);
+      refresh();
+      pending.current = false;
+      setBusy(false);
     }
   };
 
-  const handleDelete = async (id) => {
-    if (window.confirm("Are you sure you want to delete this listing? This action cannot be undone.")) {
-      try {
-        await api.delete(`/properties/${id}`);
-        setProperties(properties.filter(p => p.id !== id));
-      } catch (err) {
-        alert(err.response?.data?.detail || "Failed to delete property.");
-        console.error("Request failed", err?.response?.status);
-      }
-    }
-  };
+  if (!data) return (
+    <div className="py-12 text-center">
+      {loadFailed ? <><p role="alert">{error}</p><button className="underline" onClick={() => { setError(''); refresh(); }}>Refresh dashboard</button></>
+        : <Loader2 aria-label="Loading dashboard" className="mx-auto animate-spin" />}
+    </div>
+  );
 
-  const handleSubmitForReview = async (id) => {
-    try {
-      const res = await api.put(`/properties/${id}/submit`);
-      setProperties(properties.map(p => 
-        p.id === id ? { ...p, status: res.data.status } : p
-      ));
-      alert("Property submitted for review successfully!");
-    } catch (err) {
-      alert(err.response?.data?.detail || "Failed to submit property.");
-      console.error("Request failed", err?.response?.status);
-    }
-  };
-
-  const handleRenew = async (id) => {
-    try {
-      const res = await api.put(`/properties/${id}/renew`);
-      alert(res.data.message || "Listing renewed successfully for 30 days!");
-      fetchDashboardData('LANDLORD');
-    } catch (err) {
-      alert(err.response?.data?.detail || "Failed to renew listing.");
-      console.error("Request failed", err?.response?.status);
-    }
-  };
-
-  const handleUpdateApplicationStatus = async (appId, newStatus, propertyId) => {
-    try {
-      await api.put(`/applications/${appId}/status`, { status: newStatus });
-      setApplications(applications.map(app => {
-        if (app.id === appId) return { ...app, status: newStatus };
-        if (newStatus === 'APPROVED' && app.property_id === propertyId && app.status === 'PENDING') {
-          return { ...app, status: 'REJECTED' };
-        }
-        return app;
-      }));
-      if (newStatus === 'APPROVED') {
-        setProperties(properties.map(p => 
-          p.id === propertyId ? { ...p, status: 'RENTED' } : p
-        ));
-      }
-    } catch (error) {
-      alert(error.response?.data?.detail || 'Failed to update application status.');
-    }
-  };
+  const userRole = data.role;
+  const target = Number(params.get('property'));
+  const prioritize = rows => [...rows].sort((a, b) =>
+    Number((b.property_id ?? b.id) === target) - Number((a.property_id ?? a.id) === target));
+  const properties = prioritize(data.properties);
+  const applications = prioritize(data.applications);
+  const rentals = prioritize(data.rentals);
+  const tab = params.get('tab');
+  const activeTab = ['applications', 'rentals'].includes(tab) ? tab :
+    userRole === 'LANDLORD' ? 'properties' : 'applications';
+  const setActiveTab = tab => setParams({ tab });
 
   const renderAppStatusBadge = (status) => {
     switch(status) {
+      case 'WITHDRAWN':
+        return <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">Withdrawn</span>;
       case 'APPROVED':
         return <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full text-[10px] uppercase tracking-wider font-bold flex items-center gap-1 w-fit"><CheckCircle className="w-3.5 h-3.5"/> Approved</span>;
       case 'REJECTED':
@@ -132,6 +93,10 @@ const Dashboard = () => {
 
   const renderPropertyStatusBadge = (status) => {
     switch(status) {
+      case 'RESTRICTED':
+      case 'ARCHIVED':
+      case 'SUSPENDED':
+        return <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold">{status}</span>;
       case 'PUBLISHED':
         return <span className="bg-emerald-500/90 text-white border border-emerald-400 px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-md shadow-sm">Published Live</span>;
       case 'PENDING_REVIEW':
@@ -147,18 +112,10 @@ const Dashboard = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[60vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-[#1B1B18]" />
-      </div>
-    );
-  }
-
   const pendingCount = applications.filter(app => app.status === 'PENDING').length;
 
   return (
-    <div className="max-w-7xl auto pb-16 px-4 sm:px-6 lg:px-8 mt-10 font-sans text-slate-900 bg-white">
+    <div className="max-w-7xl mx-auto pb-16 px-4 sm:px-6 lg:px-8 mt-10 font-sans text-slate-900 bg-white">
       
       {/* Header Area */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 gap-4">
@@ -185,18 +142,13 @@ const Dashboard = () => {
       </div>
 
       {error && (
-        <div className="bg-red-50 text-red-600 p-4 rounded-2xl mb-8 border border-red-100 font-medium text-sm">
+        <div role="alert" className="bg-red-50 text-red-600 p-4 rounded-2xl mb-8 border border-red-100 font-medium text-sm">
           {error}
         </div>
       )}
 
-      {/* ✅ NEW: AI Recommended Properties Component for Tenants */}
-      {userRole === 'TENANT' && (
-        <RecommendedProperties />
-      )}
-
       {/* Tabs Navigation */}
-      <div className="inline-flex items-center gap-1 bg-[#FAF8F4] p-1.5 rounded-xl border border-[#E7E2D9] mb-8 overflow-x-auto max-w-full mt-4">
+      <div className="inline-flex flex-wrap items-center gap-1 bg-[#FAF8F4] p-1.5 rounded-xl border border-[#E7E2D9] mb-8 overflow-x-auto max-w-full mt-4">
         {userRole === 'LANDLORD' && (
           <button
             onClick={() => setActiveTab('properties')}
@@ -218,7 +170,21 @@ const Dashboard = () => {
             </span>
           )}
         </button>
+        <button onClick={() => setActiveTab('rentals')}
+          className={`py-2.5 px-5 font-semibold text-sm rounded-lg ${activeTab === 'rentals' ? 'bg-white shadow-sm' : 'text-[#736E60]'}`}>
+          My Rentals ({rentals.length})
+        </button>
+        <button disabled={busy} onClick={() => { setError(''); refresh(); }} aria-label="Refresh dashboard" className="p-3">
+          <RotateCw className="w-4 h-4" />
+        </button>
       </div>
+
+      {activeTab === 'rentals' && (
+        <div className="space-y-4">
+          {!rentals.length && <p className="p-8 text-center">No rentals yet. Approved applications create reservations.</p>}
+          {rentals.map(row => <RentalCard key={row.id} rental={row} busy={busy} submit={submit} />)}
+        </div>
+      )}
 
       {/* TAB 1: PROPERTIES (Landlord Only) */}
       {activeTab === 'properties' && userRole === 'LANDLORD' && (
@@ -247,7 +213,8 @@ const Dashboard = () => {
                       </div>
                     )}
                     <div className="absolute top-4 left-4">
-                      {renderPropertyStatusBadge(property.status)}
+                      {renderPropertyStatusBadge(property.restricted && property.status !== 'RENTED'
+                        ? 'RESTRICTED' : property.expired ? 'EXPIRED' : property.status)}
                     </div>
                   </div>
 
@@ -268,9 +235,14 @@ const Dashboard = () => {
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 border-t border-[#E7E2D9]/60 pt-4">
-                      {property.status === 'DRAFT' && (
+                      {property.status === 'REJECTED' && allowed(property, 'edit') &&
+                        <p className="text-sm col-span-2">Correct the listing to return it to Draft, then submit for review.</p>}
+                      {!property.actions.length && <p className="col-span-2 text-sm">Listing changes are unavailable.</p>}
+                      {property.expires_at && !property.restricted && property.status === 'PUBLISHED' && !property.expired &&
+                        <p className="col-span-2 text-sm">Expires {new Date(property.expires_at + 'Z').toLocaleDateString()}</p>}
+                      {allowed(property, 'submit') && (
                         <button 
-                          onClick={() => handleSubmitForReview(property.id)}
+                          disabled={busy} onClick={() => submit('property', property, 'submit')}
                           className="col-span-2 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[13px] font-semibold bg-[#1B1B18] text-white hover:bg-[#3F6652] transition-all shadow-sm"
                         >
                           <Send className="w-3.5 h-3.5" />
@@ -278,9 +250,9 @@ const Dashboard = () => {
                         </button>
                       )}
 
-                      {(property.status === 'EXPIRED' || property.status === 'PUBLISHED') && (
+                      {allowed(property, 'renew') && (
                         <button 
-                          onClick={() => handleRenew(property.id)}
+                          disabled={busy} onClick={() => submit('property', property, 'renew')}
                           className="col-span-2 flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[13px] font-semibold bg-[#3F6652] text-white hover:bg-[#2c483a] transition-all shadow-sm"
                         >
                           <RotateCw className="w-3.5 h-3.5" />
@@ -288,19 +260,19 @@ const Dashboard = () => {
                         </button>
                       )}
                       
-                      <Link 
+                      {allowed(property, 'edit') && <Link
                         to={`/edit-property/${property.id}`} 
                         className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold bg-[#FAF8F4] border border-[#E7E2D9] text-[#1B1B18] hover:bg-slate-50 transition-colors col-span-1"
                       >
                         <Edit className="w-3.5 h-3.5" /> Edit
-                      </Link>
-                      
-                      <button 
-                        onClick={() => handleDelete(property.id)}
+                      </Link>}
+
+                      {allowed(property, 'delete') && <button
+                        disabled={busy} onClick={() => submit('property', property, 'delete')}
                         className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-semibold bg-red-50 text-red-600 hover:bg-red-100 transition-colors col-span-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Delete
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 </div>
@@ -329,7 +301,7 @@ const Dashboard = () => {
             applications.map((app) => (
               <div key={app.id} className="bg-white border border-[#E7E2D9] shadow-sm hover:shadow-md rounded-2xl p-5 md:p-6 flex flex-col md:flex-row gap-6 md:items-center justify-between transition-all duration-300">
                 
-                <div className="space-y-3 flex-1">
+                <div className="space-y-3 flex-1 min-w-0 break-words">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="bg-[#FAF8F4] border border-[#E7E2D9] text-[#736E60] px-2 py-1 rounded font-mono text-[10px] font-bold">App ID: #{app.id}</span>
                     {renderAppStatusBadge(app.status)}
@@ -339,7 +311,7 @@ const Dashboard = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                     <div className="flex items-center gap-2 text-sm text-[#1B1B18]">
                       <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
-                      <span className="font-medium">Move-in: {new Date(app.move_in_date).toLocaleDateString()}</span>
+                      <span className="font-medium">Move-in: {app.move_in_date.slice(0, 10)}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm text-[#1B1B18]">
                       <Users className="w-4 h-4 text-slate-400 shrink-0" />
@@ -347,6 +319,9 @@ const Dashboard = () => {
                     </div>
                   </div>
 
+                  {decisionReason(app) && <p className="text-sm text-[#575447]">{decisionReason(app)}</p>}
+                  {app.status === 'PENDING' && userRole === 'LANDLORD' && !allowed(app, 'approve') &&
+                    <p className="text-sm">Approval unavailable. Check listing availability and move-in date.</p>}
                   {app.message && (
                     <div className="mt-3 bg-[#FAF8F4] p-4 rounded-xl border border-[#E7E2D9]/60">
                       <p className="text-[13px] text-[#736E60] italic leading-relaxed">
@@ -357,29 +332,25 @@ const Dashboard = () => {
                   )}
                 </div>
 
-                {userRole === 'LANDLORD' && app.status === 'PENDING' && (
-                  <div className="flex flex-row md:flex-col gap-2 shrink-0 border-t md:border-t-0 border-[#E7E2D9] pt-4 md:pt-0">
-                    <button 
-                      onClick={() => handleUpdateApplicationStatus(app.id, 'APPROVED', app.property_id)}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-medium text-sm transition-colors flex items-center justify-center gap-1.5 shadow-sm"
-                    >
-                      <CheckCircle className="w-4 h-4" /> Approve
+                <div className="flex flex-wrap md:flex-col gap-2 shrink-0">
+                  {['approve', 'reject', 'withdraw'].map(action => allowed(app, action) && (
+                    <button key={action} disabled={busy} onClick={() => submit('application', app, action)}
+                      className={`capitalize rounded-xl border px-5 py-2 text-sm font-semibold disabled:opacity-50 ${action === 'approve' ? 'bg-[#3F6652] text-white' : 'border-[#E7E2D9] text-red-700'}`}>
+                      {action[0].toUpperCase() + action.slice(1)}
                     </button>
-                    <button 
-                      onClick={() => handleUpdateApplicationStatus(app.id, 'REJECTED', app.property_id)}
-                      className="flex-1 bg-white border border-[#E7E2D9] text-red-600 hover:bg-red-50 hover:border-red-200 px-5 py-2.5 rounded-xl font-medium text-sm transition-colors flex items-center justify-center gap-1.5"
-                    >
-                      <XCircle className="w-4 h-4" /> Reject
-                    </button>
-                  </div>
-                )}
+                  ))}
+                  {allowed(app, 'reapply') && <Link className="underline font-medium" to={`/property/${app.property_id}`}>Review listing and reapply</Link>}
+                  {rentals.some(r => r.application_id === app.id) &&
+                    <Link className="underline font-medium" to={`/dashboard?tab=rentals&property=${app.property_id}`}>View rental</Link>}
+                </div>
               </div>
             ))
           )}
         </div>
       )}
+      {userRole === 'TENANT' && activeTab === 'applications' && <RecommendedProperties />}
     </div>
   );
-};
+}
 
 export default Dashboard;

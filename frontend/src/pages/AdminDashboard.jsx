@@ -1,41 +1,52 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import api from '../api';
-import { Users, Home, ShieldBan, CheckCircle, XCircle, Loader2, UserCheck, Clock, ShieldAlert, LayoutDashboard } from 'lucide-react';
+import { Users, ShieldBan, CheckCircle, XCircle, Loader2, UserCheck, Clock, ShieldAlert, LayoutDashboard } from 'lucide-react';
 
-const AdminDashboard = () => {
+function AdminDashboard() {
+  const { key } = useLocation();
+  return <AdminView key={key} />;
+}
+
+const AdminView = () => {
   const [activeTab, setActiveTab] = useState('properties'); 
   const [users, setUsers] = useState([]);
   const [updatingUser, setUpdatingUser] = useState(null);
   const [pendingProperties, setPendingProperties] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const navigate = useNavigate();
+  const [moderating, setModerating] = useState(false);
+  const sending = useRef(false);
+
+  const [revision, setRevision] = useState(0);
+  const refresh = () => {
+    setError('');
+    setLoading(true);
+    setRevision(value => value + 1);
+  };
 
   useEffect(() => {
-    fetchData();
-  }, [activeTab]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const url = activeTab === 'users' ? '/admin/users' : '/admin/properties/pending?include_version=true';
+    api.get(url, { signal }).then(({ data }) => {
+      if (signal.aborted) return;
+      if (activeTab === 'users') setUsers(data);
+      else setPendingProperties(data);
+    }).catch(err => {
+      if (!signal.aborted) setError(err.response?.status === 403
+        ? 'Administrator access required.' : 'Failed to fetch data. Please try again.');
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [activeTab, revision]);
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      setError('');
-      if (activeTab === 'users') {
-        const res = await api.get('/admin/users');
-        setUsers(res.data);
-      } else {
-        const res = await api.get('/admin/properties/pending?include_version=true');
-        setPendingProperties(res.data);
-      }
-    } catch (err) {
-      if (err.response?.status === 403) {
-        setError('Access Denied. You must be a Super Admin to view this page.');
-      } else {
-        setError('Failed to fetch data. Please try again.');
-      }
-    } finally {
-      setLoading(false);
-    }
+  const changeTab = tab => {
+    if (activeTab === tab || sending.current) return;
+    setError('');
+    setLoading(true);
+    setActiveTab(tab);
   };
 
   const handleToggleBlock = async (userId) => {
@@ -47,19 +58,25 @@ const AdminDashboard = () => {
       ));
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to update user status.");
-      await fetchData();
+      refresh();
     } finally {
       setUpdatingUser(null);
     }
   };
 
   const handlePropertyAction = async ({ id: propertyId, version }, action) => {
+    if (sending.current) return;
+    sending.current = true;
+    setModerating(true);
     try {
       await api.put(`/admin/properties/${propertyId}/status?version=${version}`, { status: action });
-      setPendingProperties(pendingProperties.filter(p => p.id !== propertyId));
+      setPendingProperties(rows => rows.filter(p => p.id !== propertyId));
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to moderate property.");
-      if (err.response?.status === 409) await fetchData();
+      refresh();
+    } finally {
+      sending.current = false;
+      setModerating(false);
     }
   };
 
@@ -84,14 +101,15 @@ const AdminDashboard = () => {
 
       {error ? (
         <div className="bg-red-50 text-red-600 p-5 rounded-2xl border border-red-100 font-medium text-sm flex items-center gap-3">
-          <ShieldBan className="w-5 h-5 shrink-0" /> {error}
+          <ShieldBan className="w-5 h-5 shrink-0" /> <span role="alert">{error}</span>
+          <button className="underline" onClick={refresh}>Retry</button>
         </div>
       ) : (
         <>
           {/* Tabs */}
-          <div className="inline-flex items-center gap-1 bg-[#FAF8F4] p-1.5 rounded-xl border border-[#E7E2D9] mb-8">
+          <div className="inline-flex flex-wrap items-center gap-1 bg-[#FAF8F4] p-1.5 rounded-xl border border-[#E7E2D9] mb-8">
             <button
-              onClick={() => setActiveTab('properties')}
+              onClick={() => changeTab('properties')}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-lg font-semibold text-sm transition-all duration-150 ${activeTab === 'properties' ? 'bg-white text-[#1B1B18] shadow-sm' : 'text-[#736E60] hover:text-[#1B1B18]'}`}
             >
               <LayoutDashboard className="w-4 h-4" /> Pending Reviews
@@ -100,7 +118,7 @@ const AdminDashboard = () => {
               )}
             </button>
             <button
-              onClick={() => setActiveTab('users')}
+              onClick={() => changeTab('users')}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-lg font-semibold text-sm transition-all duration-150 ${activeTab === 'users' ? 'bg-white text-[#1B1B18] shadow-sm' : 'text-[#736E60] hover:text-[#1B1B18]'}`}
             >
               <Users className="w-4 h-4" /> User Management
@@ -133,15 +151,22 @@ const AdminDashboard = () => {
                         <Clock className="w-3 h-3" /> PENDING REVIEW
                       </span>
                     </div>
+                    <details className="p-5 text-sm break-words">
+                      <summary className="cursor-pointer font-semibold">Review details and photos</summary>
+                      <p>{property.property_type} · PKR {property.rent.toLocaleString()} · {property.area} sq ft</p>
+                      <p>{property.bedrooms} beds · {property.bathrooms} baths · {property.parking ? 'Parking' : 'No parking'} · {property.furnished ? 'Furnished' : 'Unfurnished'}</p>
+                      <p className="my-3">{property.description}</p>
+                      {property.images.map((image, index) => <img key={image.id} src={image.image_url} alt={`Listing photo ${index + 1}`} />)}
+                    </details>
                     <div className="p-5 flex gap-3 bg-[#FAF8F4]">
                       <button 
-                        onClick={() => handlePropertyAction(property, 'PUBLISHED')}
+                        disabled={moderating} onClick={() => handlePropertyAction(property, 'PUBLISHED')}
                         className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl font-medium text-sm flex justify-center items-center gap-1.5 transition-colors shadow-sm"
                       >
                         <CheckCircle className="w-4 h-4" /> Publish
                       </button>
                       <button 
-                        onClick={() => handlePropertyAction(property, 'REJECTED')}
+                        disabled={moderating} onClick={() => handlePropertyAction(property, 'REJECTED')}
                         className="flex-1 bg-white border border-[#E7E2D9] text-red-600 hover:bg-red-50 hover:border-red-200 py-2.5 rounded-xl font-medium text-sm flex justify-center items-center gap-1.5 transition-colors"
                       >
                         <XCircle className="w-4 h-4" /> Reject
