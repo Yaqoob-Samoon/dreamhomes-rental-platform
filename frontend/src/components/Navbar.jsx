@@ -158,7 +158,7 @@ const Navbar = () => {
           </div>
 
           {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center space-x-5 ml-auto mr-4">
+          <div className="hidden lg:flex items-center space-x-5 ml-auto mr-4">
             <Link to="/properties" className={navLinkClass("/properties")}>
               <Search className="w-4 h-4" /> Explore
             </Link>
@@ -166,15 +166,15 @@ const Navbar = () => {
             {token ? (
               <>
                 {/* ✅ Conditional Admin Link */}
-                {role === 'ADMIN' && (
+                {role === 'ADMIN' ? (
                   <Link to="/admin" className={navLinkClass("/admin")}>
-                    <ShieldAlert className="w-4 h-4 text-amber-600" /> <span className="text-amber-700">Admin</span>
+                    <ShieldAlert className="w-4 h-4 text-amber-600" /> Admin
+                  </Link>
+                ) : (
+                  <Link to="/dashboard" className={navLinkClass("/dashboard")}>
+                    <LayoutDashboard className="w-4 h-4" /> Dashboard
                   </Link>
                 )}
-
-                <Link to={role === "ADMIN" ? "/admin" : "/dashboard"} className={navLinkClass("/dashboard")}>
-                  <LayoutDashboard className="w-4 h-4" /> Dashboard
-                </Link>
                 
                 <Link to="/favorites" className={navLinkClass("/favorites")}>
                   <Heart className="w-4 h-4" /> Saved
@@ -204,7 +204,7 @@ const Navbar = () => {
           </div>
 
           {token && (
-          <div className="relative ml-auto md:ml-0" ref={notifRef}>
+          <div className="relative ml-auto lg:ml-0" ref={notifRef}>
             <button
               aria-expanded={showNotifDropdown}
               onClick={() => {
@@ -226,7 +226,7 @@ const Navbar = () => {
 
             {/* Dropdown Menu */}
             {showNotifDropdown && (
-              <div className="absolute -right-10 md:right-0 mt-3 w-80 max-w-[92vw] bg-white rounded-2xl shadow-[0_10px_40px_rgb(0,0,0,0.08)] border border-[#E7E2D9] overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+              <div className="absolute -right-10 lg:right-0 mt-3 w-80 max-w-[92vw] bg-white rounded-2xl shadow-[0_10px_40px_rgb(0,0,0,0.08)] border border-[#E7E2D9] overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
                 <div className="px-4 py-3.5 border-b border-[#E7E2D9]/60 bg-[#FAF8F4] flex justify-between items-center">
                   <h3 className="font-semibold text-[#1B1B18] text-sm">
                     Notifications
@@ -284,11 +284,11 @@ const Navbar = () => {
           )}
 
           {/* Mobile menu button */}
-          <div className="md:hidden flex items-center">
+          <div className="lg:hidden flex items-center">
             <button
               onClick={() => setIsOpen(!isOpen)}
               className="text-[#1B1B18] p-2"
-              aria-label="Toggle Menu"
+              aria-label="Toggle menu" aria-expanded={isOpen}
             >
               {isOpen ? (
                 <X className="w-6 h-6" />
@@ -302,7 +302,7 @@ const Navbar = () => {
 
       {/* Mobile Menu */}
       {isOpen && (
-        <div className="md:hidden bg-white border-t border-[#E7E2D9] px-4 pt-3 pb-6 space-y-2 shadow-xl absolute w-full">
+        <div className="lg:hidden bg-white border-t border-[#E7E2D9] px-4 pt-3 pb-6 space-y-2 shadow-xl absolute w-full">
           <Link to="/properties" className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
             Explore
           </Link>
@@ -314,9 +314,9 @@ const Navbar = () => {
                   <ShieldAlert className="w-4 h-4" /> Admin Panel
                 </Link>
               )}
-              <Link to={role === "ADMIN" ? "/admin" : "/dashboard"} className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
+              {role !== 'ADMIN' && <Link to="/dashboard" className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
                 Dashboard
-              </Link>
+              </Link>}
               <Link to="/favorites" className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
                 <div className="flex items-center gap-2">
                   <Heart className="w-4 h-4 text-red-500" strokeWidth={2} />

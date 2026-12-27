@@ -217,7 +217,7 @@ const EditProperty = () => {
 
             {/* Upload Zone */}
             <div className="border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 rounded-2xl p-8 text-center transition-colors group cursor-pointer relative">
-              <input type="file" multiple accept="image/*" onChange={handleImageSelect} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" id="image-upload" />
+              <input type="file" aria-label="Upload property images" multiple accept="image/*" onChange={handleImageSelect} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" id="image-upload" />
               <div className="flex flex-col items-center pointer-events-none">
                 <div className="w-12 h-12 rounded-full bg-white shadow-sm flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
                   <UploadCloud className="w-5 h-5 text-slate-700" strokeWidth={1.75} />
@@ -258,13 +258,13 @@ const EditProperty = () => {
           
           <div className={sectionBodyClass}>
             <div>
-              <label className={labelClass}>Property Title</label>
-              <input type="text" name="title" value={formData.title} onChange={handleChange} required placeholder="e.g. Modern Apartment in Saddar" className={inputClass} />
+              <label htmlFor="edit-title" className={labelClass}>Property Title</label>
+              <input type="text" id="edit-title" name="title" value={formData.title} onChange={handleChange} required placeholder="e.g. Modern Apartment in Saddar" className={inputClass} />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <label className={labelClass}>Property Type</label>
-                <select name="property_type" value={formData.property_type} onChange={handleChange} className={`${inputClass} cursor-pointer appearance-none bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2220%22%20height%3D%2220%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cpath%20d%3D%22M5%207l5%205%205-5%22%20stroke%3D%22%2364748B%22%20stroke-width%3D%221.5%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[position:right_1rem_center]`}>
+                <label htmlFor="edit-property_type" className={labelClass}>Property Type</label>
+                <select id="edit-property_type" name="property_type" value={formData.property_type} onChange={handleChange} className={`${inputClass} cursor-pointer appearance-none bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2220%22%20height%3D%2220%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cpath%20d%3D%22M5%207l5%205%205-5%22%20stroke%3D%22%2364748B%22%20stroke-width%3D%221.5%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[position:right_1rem_center]`}>
                   <option value="Apartment">Apartment</option>
                   <option value="House">House</option>
                   <option value="Banglow">Banglow</option>
@@ -273,10 +273,10 @@ const EditProperty = () => {
                 </select>
               </div>
               <div>
-                <label className={labelClass}>Monthly Rent</label>
+                <label htmlFor="edit-rent" className={labelClass}>Monthly Rent</label>
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium text-[15px]">PKR</span>
-                  <input type="number" name="rent" value={formData.rent} onChange={handleChange} required min="0" className={`${inputClass} pl-14`} />
+                  <input type="number" id="edit-rent" name="rent" value={formData.rent} onChange={handleChange} required min="0" className={`${inputClass} pl-14`} />
                 </div>
               </div>
             </div>
@@ -296,12 +296,12 @@ const EditProperty = () => {
           <div className={sectionBodyClass}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <label className={labelClass}>City</label>
-                <input type="text" name="city" value={formData.city} onChange={handleChange} required placeholder="e.g. Karachi" className={inputClass} />
+                <label htmlFor="edit-city" className={labelClass}>City</label>
+                <input type="text" id="edit-city" name="city" value={formData.city} onChange={handleChange} required placeholder="e.g. Karachi" className={inputClass} />
               </div>
               <div>
-                <label className={labelClass}>Neighborhood / Area</label>
-                <input type="text" name="location" value={formData.location} onChange={handleChange} required placeholder="e.g. DHA Phase 6" className={inputClass} />
+                <label htmlFor="edit-location" className={labelClass}>Neighborhood / Area</label>
+                <input type="text" id="edit-location" name="location" value={formData.location} onChange={handleChange} required placeholder="e.g. DHA Phase 6" className={inputClass} />
               </div>
             </div>
           </div>
@@ -320,16 +320,16 @@ const EditProperty = () => {
           <div className={sectionBodyClass}>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
               <div>
-                <label className={labelClass}>Area (Sqft)</label>
-                <input type="number" name="area" value={formData.area} onChange={handleChange} required min="0" className={inputClass} />
+                <label htmlFor="edit-area" className={labelClass}>Area (Sqft)</label>
+                <input type="number" id="edit-area" name="area" value={formData.area} onChange={handleChange} required min="0" className={inputClass} />
               </div>
               <div>
-                <label className={labelClass}>Bedrooms</label>
-                <input type="number" name="bedrooms" value={formData.bedrooms} onChange={handleChange} required min="0" className={inputClass} />
+                <label htmlFor="edit-bedrooms" className={labelClass}>Bedrooms</label>
+                <input type="number" id="edit-bedrooms" name="bedrooms" value={formData.bedrooms} onChange={handleChange} required min="0" className={inputClass} />
               </div>
               <div>
-                <label className={labelClass}>Bathrooms</label>
-                <input type="number" name="bathrooms" value={formData.bathrooms} onChange={handleChange} required min="0" className={inputClass} />
+                <label htmlFor="edit-bathrooms" className={labelClass}>Bathrooms</label>
+                <input type="number" id="edit-bathrooms" name="bathrooms" value={formData.bathrooms} onChange={handleChange} required min="0" className={inputClass} />
               </div>
             </div>
 
@@ -355,9 +355,9 @@ const EditProperty = () => {
             </div>
 
             <div>
-              <label className={labelClass}>Detailed Description</label>
+              <label htmlFor="edit-description" className={labelClass}>Detailed Description</label>
               <textarea 
-                name="description" 
+                id="edit-description" name="description"
                 value={formData.description} 
                 onChange={handleChange} 
                 required 

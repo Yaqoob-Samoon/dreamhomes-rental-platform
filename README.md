@@ -735,3 +735,25 @@ docs/               assistant screenshot
 ## Author
 
 **Yaqoob Samoon** · [GitHub](https://github.com/Yaqoob-Samoon) · [LinkedIn](https://www.linkedin.com/in/yaqoob-samoon-2a981a265/)
+
+
+### Frontend usability fixes (Phase 3B)
+
+Property and review requests are independent. Review read failures show a retry
+action, and historical reviews with a missing comment return a JSON null
+instead of failing the entire response. New review submissions still require a
+text comment. Historical values are not rewritten. Continue to audit other
+invalid review fields and reconcile legacy data from trusted records.
+
+Property search and chat reads ignore obsolete responses. Filter reset uses
+the cleared values immediately. Chat history is still peer-wide as defined by
+the existing API; changing peers or listing context resets the displayed
+conversation and unsent draft. Reconnecting reloads persisted history and
+deduplicates live frames. No failed business mutation is automatically replayed.
+
+New listings are saved as drafts and must be submitted for moderation from the
+dashboard. The rent estimator is illustrative, based on synthetic training data.
+
+Verification: run `node --test tests/*.test.js` and `npm run build` from
+`frontend/`, and `python -m pytest -q tests` from `backend/` with the
+isolated PostgreSQL setup above. No new migration or dependency is required.

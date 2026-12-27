@@ -1,53 +1,29 @@
-import { useEffect, useRef } from 'react';
+import ModalDialog from '../ModalDialog';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const ImageGalleryModal = ({ images, currentIndex, setCurrentIndex, onClose }) => {
-  const closeButtonRef = useRef(null);
-
   const goPrev = () =>
     setCurrentIndex((prev) => (prev === 0 ? images.length - 1 : prev - 1));
   const goNext = () =>
     setCurrentIndex((prev) => (prev === images.length - 1 ? 0 : prev + 1));
 
-  // Focus the close button on open (accessible entry point) and wire up
-  // keyboard navigation: Escape closes, Left/Right arrows move the gallery.
-  useEffect(() => {
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowLeft') goPrev();
-      if (e.key === 'ArrowRight') goNext();
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    // Prevent the page behind the modal from scrolling.
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [images.length]);
+  const handleKeyDown = (event) => {
+    if (event.key === 'ArrowLeft') { event.preventDefault(); goPrev(); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); goNext(); }
+  };
 
   if (!images || images.length === 0) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Property image gallery"
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/95 backdrop-blur-sm"
-    >
+    <ModalDialog label="Property image gallery" onClose={onClose} onKeyDown={handleKeyDown}
+      className="fixed inset-0 m-0 w-screen h-screen max-w-none max-h-none bg-black/95 backdrop:bg-black/95">
+      <div className="relative flex h-full w-full flex-col items-center justify-center">
       {/* Header */}
       <div className="absolute top-0 w-full p-4 flex justify-between items-center text-white z-10">
         <div className="font-medium text-sm tabular-nums" aria-live="polite">
           {currentIndex + 1} / {images.length}
         </div>
         <button
-          ref={closeButtonRef}
           onClick={onClose}
           aria-label="Close gallery"
           className="hover:bg-white/10 focus:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white/60 p-2 rounded-full transition-colors"
@@ -111,7 +87,8 @@ const ImageGalleryModal = ({ images, currentIndex, setCurrentIndex, onClose }) =
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </ModalDialog>
   );
 };
 

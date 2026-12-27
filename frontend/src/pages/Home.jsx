@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
+import useLatestRequest from '../hooks/useLatestRequest';
+import LoadError from '../components/LoadError';
 import {
   MapPin, Bed, Bath, Search, Heart, Star, Building2,
   ShieldCheck, FileCheck2, Users, ImageOff, Images
@@ -9,6 +11,7 @@ import {
 const QUICK_CITIES = ['Karachi', 'Lahore', 'Islamabad', 'Rawalpindi', 'Hyderabad'];
 
 const PROPERTY_TYPES = ['Apartment', 'House', 'Villa', 'Studio', 'Room'];
+const EMPTY_FILTERS = { city: '', bedrooms: '', propertyType: '', minRent: '', maxRent: '' };
 
 const TRUST_POINTS = [
   { icon: ShieldCheck, label: 'Verified listings' },
@@ -51,16 +54,20 @@ const Home = () => {
   const [loading, setLoading] = useState(true);
   const [favoriteIds, setFavoriteIds] = useState([]); // ✅ Favorite IDs state
 
-  const [filters, setFilters] = useState({
-    city: '',
-    bedrooms: '',
-    propertyType: '',
-    minRent: '',
-    maxRent: ''
-  });
+  const [error, setError] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
+  const latest = useLatestRequest();
+  const [favoritesReady, setFavoritesReady] = useState(false);
+  const [favoritesError, setFavoritesError] = useState(false);
+  const [savingIds, setSavingIds] = useState([]);
+  const saving = useRef(new Set());
+  const favoriteRequests = useLatestRequest();
+  const isSignedIn = Boolean(localStorage.getItem('token'));
 
-  const fetchProperties = async (searchFilters = filters) => {
-    setLoading(true);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+
+  const readProperties = useCallback(async (searchFilters) => {
+    const request = latest.start();
     try {
       const params = new URLSearchParams();
       if (searchFilters.city) params.append('city', searchFilters.city);
@@ -69,30 +76,48 @@ const Home = () => {
       if (searchFilters.minRent) params.append('min_rent', searchFilters.minRent);
       if (searchFilters.maxRent) params.append('max_rent', searchFilters.maxRent);
 
-      const response = await api.get(`/properties/?${params.toString()}`);
-      setProperties(response.data);
-    } catch (error) {
-      console.error("Error fetching properties:", error?.response?.status);
+      const response = await api.get(`/properties/?${params.toString()}`, { signal: request.signal });
+      if (request.isCurrent()) setProperties(response.data);
+    } catch {
+      if (request.isCurrent()) {
+        setProperties([]);
+        setError('Unable to load properties. Please try again.');
+      }
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
     }
+  }, [latest]);
+
+  const readFavorites = useCallback(async () => {
+    const request = favoriteRequests.start();
+    try {
+      const response = await api.get('/properties/me/favorites', { signal: request.signal });
+      if (request.isCurrent()) {
+        setFavoriteIds(response.data.map(p => p.id));
+        setFavoritesReady(true);
+      }
+    } catch {
+      if (request.isCurrent()) setFavoritesError(true);
+    }
+  }, [favoriteRequests]);
+
+  const fetchProperties = (searchFilters) => {
+    setLoading(true);
+    setError('');
+    setAppliedFilters(searchFilters);
+    void readProperties(searchFilters);
   };
 
-  // ✅ Backend se pehle se liked properties fetch karne ka function
-  const fetchUserFavorites = async () => {
-    try {
-      const response = await api.get('/properties/me/favorites');
-      const ids = response.data.map(p => p.id);
-      setFavoriteIds(ids);
-    } catch (err) {
-      console.error("Failed to load favorites", err?.response?.status);
-    }
+  const fetchUserFavorites = () => {
+    setFavoritesReady(false);
+    setFavoritesError(false);
+    void readFavorites();
   };
 
   useEffect(() => {
-    fetchProperties();
-    fetchUserFavorites(); // ✅ Page load par favorites check karega
-  }, []);
+    void readProperties(EMPTY_FILTERS);
+    if (isSignedIn) void readFavorites();
+  }, [readProperties, readFavorites, isSignedIn]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -106,38 +131,31 @@ const Home = () => {
   };
 
   const handleClearFilters = () => {
-    const cleared = { city: '', bedrooms: '', propertyType: '', minRent: '', maxRent: '' };
+    const cleared = EMPTY_FILTERS;
     setFilters(cleared);
     fetchProperties(cleared);
   };
 
-  // ✅ Optimistic UI update ke sath Toggle Logic
   const handleFavorite = async (e, propertyId) => {
     e.preventDefault();
-    e.stopPropagation();
-    
-    const isCurrentlyFav = favoriteIds.includes(propertyId);
-    
-    // API call se pehle hi UI update karein taake fast experience mile
-    if (isCurrentlyFav) {
-      setFavoriteIds(prev => prev.filter(id => id !== propertyId));
-    } else {
-      setFavoriteIds(prev => [...prev, propertyId]);
-    }
+    if (!isSignedIn) { alert("Please log in to save properties."); return; }
+    if (!favoritesReady || saving.current.has(propertyId)) return;
 
+    saving.current.add(propertyId);
+    setSavingIds([...saving.current]);
     try {
-      await api.post(`/properties/${propertyId}/favorite`);
-    } catch (err) {
-      console.error("Failed to favorite property:", err?.response?.status);
-      // Agar error aaye toh purani state par wapas le ayen
-      if (isCurrentlyFav) {
-        setFavoriteIds(prev => [...prev, propertyId]);
-      } else {
-        setFavoriteIds(prev => prev.filter(id => id !== propertyId));
-      }
-      if (err.response && err.response.status === 401) {
-        alert("Please login to save properties.");
-      }
+      const { data } = await api.post(`/properties/${propertyId}/favorite`);
+      setFavoriteIds(previous => data.is_favorite
+        ? [...new Set([...previous, propertyId])]
+        : previous.filter(id => id !== propertyId));
+    } catch {
+      // A failed response may have occurred after the server committed the toggle.
+      // Disable further toggles until we reconcile instead of guessing or retrying a write.
+      setFavoritesReady(false);
+      setFavoritesError(true);
+    } finally {
+      saving.current.delete(propertyId);
+      setSavingIds([...saving.current]);
     }
   };
 
@@ -167,7 +185,7 @@ const Home = () => {
                 <MapPin className="w-4 h-4 text-slate-400 shrink-0" strokeWidth={1.75} />
                 <input
                   type="text"
-                  placeholder="City or area"
+                  aria-label="City" placeholder="City"
                   className="w-full focus:outline-none text-slate-900 placeholder-slate-400 bg-transparent text-[15px]"
                   value={filters.city}
                   onChange={(e) => setFilters({ ...filters, city: e.target.value })}
@@ -178,7 +196,7 @@ const Home = () => {
                 <Building2 className="w-4 h-4 text-slate-400 shrink-0" strokeWidth={1.75} />
                 <select
                   className="w-full focus:outline-none text-slate-900 bg-transparent cursor-pointer text-[15px] appearance-none"
-                  value={filters.propertyType}
+                  aria-label="Property type" value={filters.propertyType}
                   onChange={(e) => setFilters({ ...filters, propertyType: e.target.value })}
                 >
                   <option value="">Property type</option>
@@ -192,14 +210,14 @@ const Home = () => {
                 <Bed className="w-4 h-4 text-slate-400 shrink-0" strokeWidth={1.75} />
                 <select
                   className="w-full focus:outline-none text-slate-900 bg-transparent cursor-pointer text-[15px] appearance-none"
-                  value={filters.bedrooms}
+                  aria-label="Bedrooms" value={filters.bedrooms}
                   onChange={(e) => setFilters({ ...filters, bedrooms: e.target.value })}
                 >
                   <option value="">Any bedrooms</option>
                   <option value="1">1 bedroom</option>
                   <option value="2">2 bedrooms</option>
                   <option value="3">3 bedrooms</option>
-                  <option value="4">4+ bedrooms</option>
+                  <option value="4">4 bedrooms</option>
                 </select>
               </div>
 
@@ -208,7 +226,7 @@ const Home = () => {
                 <input
                   type="number"
                   min="0"
-                  placeholder="Min"
+                  aria-label="Minimum monthly rent (PKR)" placeholder="Min"
                   className="w-full focus:outline-none text-slate-900 placeholder-slate-400 bg-transparent text-[15px]"
                   value={filters.minRent}
                   onChange={(e) => setFilters({ ...filters, minRent: e.target.value })}
@@ -217,7 +235,7 @@ const Home = () => {
                 <input
                   type="number"
                   min="0"
-                  placeholder="Max"
+                  aria-label="Maximum monthly rent (PKR)" placeholder="Max"
                   className="w-full focus:outline-none text-slate-900 placeholder-slate-400 bg-transparent text-[15px]"
                   value={filters.maxRent}
                   onChange={(e) => setFilters({ ...filters, maxRent: e.target.value })}
@@ -270,13 +288,14 @@ const Home = () => {
       <section className="max-w-6xl mx-auto px-6 py-16">
         <div className="flex items-baseline justify-between mb-10">
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Available properties</h2>
-          {!loading && (
+          {!loading && !error && (
             <span className="text-sm text-slate-400">
               {properties.length} {properties.length === 1 ? 'listing' : 'listings'}
             </span>
           )}
         </div>
 
+        {favoritesError && <div className="mb-4"><LoadError message="Saved property status could not be loaded." onRetry={savingIds.length ? undefined : fetchUserFavorites} /></div>}
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -294,6 +313,8 @@ const Home = () => {
               </div>
             ))}
           </div>
+        ) : error ? (
+          <LoadError message={error} onRetry={() => fetchProperties(appliedFilters)} />
         ) : properties.length === 0 ? (
           <div className="text-center py-24 border border-dashed border-gray-200 rounded-2xl">
             <p className="text-lg font-medium text-slate-900 mb-2">No properties found</p>
@@ -318,8 +339,8 @@ const Home = () => {
               const hasImage = imageCount > 0 && property.images[0]?.image_url;
 
               return (
+                <article key={property.id} className="relative">
                 <Link
-                  key={property.id}
                   to={`/property/${property.id}`}
                   className="group block bg-white border border-gray-200 rounded-2xl overflow-hidden transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(15,23,42,0.08)] hover:border-gray-300"
                 >
@@ -349,23 +370,6 @@ const Home = () => {
                         {getPropertyTypeLabel(property.property_type)}
                       </span>
                     </div>
-
-                    {/* ✅ Top-right: Dynamic Favorite Heart */}
-                    <button
-                      type="button"
-                      onClick={(e) => handleFavorite(e, property.id)}
-                      aria-label="Save to favorites"
-                      className="absolute top-3 right-3 flex items-center justify-center w-8 h-8 rounded-full bg-white/90 backdrop-blur-md hover:bg-gray-100 transition-colors"
-                    >
-                      <Heart 
-                        className={`w-4 h-4 transition-colors duration-300 ${
-                          favoriteIds.includes(property.id) 
-                            ? "text-red-500 fill-red-500" 
-                            : "text-slate-500"
-                        }`} 
-                        strokeWidth={1.75} 
-                      />
-                    </button>
 
                     {/* Image count indicator */}
                     {imageCount > 1 && (
@@ -429,6 +433,26 @@ const Home = () => {
                     )}
                   </div>
                 </Link>
+                    {/* ✅ Top-right: Dynamic Favorite Heart */}
+                    <button
+                      type="button"
+                      onClick={(e) => handleFavorite(e, property.id)}
+                      aria-label={favoriteIds.includes(property.id) ? "Remove from favorites" : "Save to favorites"}
+                      aria-pressed={favoriteIds.includes(property.id)}
+                      disabled={isSignedIn && (!favoritesReady || savingIds.includes(property.id))}
+                      className="absolute top-3 right-3 flex items-center justify-center w-10 h-10 rounded-full bg-white/90 backdrop-blur-md hover:bg-gray-100 transition-colors focus-visible:ring-2 focus-visible:ring-brand-700 disabled:opacity-60"
+                    >
+                      <Heart
+                        className={`w-4 h-4 transition-colors duration-300 ${
+                          favoriteIds.includes(property.id)
+                            ? "text-red-500 fill-red-500"
+                            : "text-slate-500"
+                        }`}
+                        strokeWidth={1.75}
+                      />
+                    </button>
+
+                </article>
               );
             })}
           </div>

@@ -238,7 +238,7 @@ class ReviewResponse(ORMResponse):
     id: int
     property_id: int
     rating: int
-    comment: str
+    comment: str | None
     created_at: datetime
     verification: Literal["LEGACY_UNVERIFIED", "VERIFIED"]
     tenant: PublicReviewer

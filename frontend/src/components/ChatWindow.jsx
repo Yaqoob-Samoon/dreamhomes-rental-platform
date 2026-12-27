@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { Send, Loader2, MessageSquare, Check, CheckCheck, Lock } from 'lucide-react';
+import { Send, MessageSquare, Check, CheckCheck, Lock } from 'lucide-react';
 import api, { WS_URL } from '../api';
+import { createLatestRequest, mergeChatMessages } from '../requests';
+import LoadError from './LoadError';
 
 // Presentational helpers only — no business logic here.
 const isSameDay = (a, b) =>
@@ -21,67 +23,115 @@ const formatDayLabel = (dateStr) => {
   });
 };
 
-const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
+const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
+  const token = localStorage.getItem('token');
   const [messages, setMessages] = useState([]);
   const [sendError, setSendError] = useState('');
   const [newMessage, setNewMessage] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(token && receiverId));
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [historyError, setHistoryError] = useState(false);
+  const [connection, setConnection] = useState(token && receiverId ? 'connecting' : 'disconnected');
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const onReadRef = useRef(onRead);
+  useEffect(() => { onReadRef.current = onRead; }, [onRead]);
   const ws = useRef(null);
   const messagesEndRef = useRef(null);
 
-  const token = localStorage.getItem('token');
+  const reconnect = () => {
+    setConnection('connecting');
+    setHistoryError(false);
+    setLoading(true);
+    setConnectionAttempt(n => n + 1);
+  };
 
   useEffect(() => {
-    if (!token || !receiverId) {
-      setLoading(false);
-      return;
-    }
+    if (!token || !receiverId) return;
 
-    const fetchHistoryAndConnect = async () => {
+    const lifecycle = new AbortController();
+    const history = createLatestRequest();
+    let socket;
+    const active = () => !lifecycle.signal.aborted;
+
+    const markRead = async () => {
       try {
-        const res = await api.get(`/chat/history/${receiverId}`);
-        setMessages(res.data);
+        await api.put(`/chat/mark-read/${receiverId}`, undefined, { signal: lifecycle.signal });
+        if (active()) onReadRef.current?.();
+      } catch { /* A later history refresh will retry the read receipt. */ }
+    };
 
-        const profileRes = await api.get('/auth/users/me');
-        setCurrentUserId(profileRes.data.id);
-
-        await api.put(`/chat/mark-read/${receiverId}`);
-      } catch (err) {
-        console.error("Error fetching chat data:", err?.response?.status);
+    const refreshHistory = async (viewerId) => {
+      if (!active()) return;
+      const request = history.start();
+      setLoading(true);
+      setHistoryError(false);
+      try {
+        const res = await api.get(`/chat/history/${receiverId}`, { signal: request.signal });
+        if (!request.isCurrent()) return;
+        setMessages(previous => mergeChatMessages(previous, res.data, viewerId, receiverId));
+        void markRead();
+      } catch {
+        if (request.isCurrent()) setHistoryError(true);
       } finally {
-        setLoading(false);
+        if (request.isCurrent()) setLoading(false);
       }
     };
 
-    fetchHistoryAndConnect();
+    const connect = async () => {
+      try {
+        const profile = await api.get('/auth/users/me', { signal: lifecycle.signal });
+        if (!active()) return;
+        const viewerId = profile.data.id;
+        setCurrentUserId(viewerId);
+        void refreshHistory(viewerId);
+        socket = new WebSocket(`${WS_URL}/api/chat/ws?token=${encodeURIComponent(token)}`);
+        ws.current = socket;
 
-    const wsUrl = `${WS_URL}/api/chat/ws?token=${token}`;
-    ws.current = new WebSocket(wsUrl);
-
-    ws.current.onopen = () => console.log("Connected to Secure Live Chat");
-
-    ws.current.onmessage = (event) => {
-      const incomingMessage = JSON.parse(event.data);
-      if (incomingMessage.type === 'property_unavailable') {
-        setSendError('This listing is unavailable for this conversation.');
-        return;
-      }
-      if (incomingMessage.sender_id !== Number(receiverId) &&
-          incomingMessage.receiver_id !== Number(receiverId)) return;
-      setMessages((prev) => [...prev, incomingMessage]);
-
-      if (incomingMessage.sender_id === parseInt(receiverId)) {
-        api.put(`/chat/mark-read/${receiverId}`).catch(() => console.error("Failed to mark messages as read"));
+        socket.onopen = () => {
+          if (!active()) return;
+          setConnection('connected');
+          // Reconcile anything persisted before the socket opened or while offline.
+          void refreshHistory(viewerId);
+        };
+        socket.onmessage = event => {
+          if (!active()) return;
+          let incoming;
+          try { incoming = JSON.parse(event.data); } catch { return; }
+          if (incoming?.type === 'property_unavailable') {
+            setSendError('This listing is unavailable for this conversation.');
+            return;
+          }
+          const relevant = mergeChatMessages([], [incoming], viewerId, receiverId);
+          if (!relevant.length) return;
+          setMessages(previous => mergeChatMessages(previous, relevant, viewerId, receiverId));
+          if (Number(incoming.sender_id) === Number(receiverId)) void markRead();
+        };
+        socket.onclose = () => {
+          if (active()) setConnection('disconnected');
+        };
+        socket.onerror = () => {
+          if (active()) setConnection('disconnected');
+        };
+      } catch {
+        if (active()) {
+          setHistoryError(true);
+          setConnection('disconnected');
+          setLoading(false);
+        }
       }
     };
-
-    ws.current.onclose = () => console.log("Disconnected from Live Chat");
+    void connect();
 
     return () => {
-      if (ws.current) ws.current.close();
+      lifecycle.abort();
+      history.cancel();
+      if (socket) {
+        socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+        socket.close();
+      }
+      if (ws.current === socket) ws.current = null;
     };
-  }, [receiverId, token]);
+  }, [receiverId, token, connectionAttempt]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -91,19 +141,23 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
     e.preventDefault();
     if (!newMessage.trim()) return;
     if (ws.current?.readyState !== WebSocket.OPEN) {
-      setSendError('Chat is disconnected. Reopen the conversation to try again.');
+      setSendError('Chat is disconnected. Reconnect before sending.');
       return;
     }
     setSendError('');
 
     const messagePayload = {
-      receiver_id: receiverId,
-      property_id: propertyId,
+      receiver_id: Number(receiverId),
+      property_id: propertyId == null ? null : Number(propertyId),
       message: newMessage,
     };
 
-    ws.current.send(JSON.stringify(messagePayload));
-    setNewMessage('');
+    try {
+      ws.current.send(JSON.stringify(messagePayload));
+      setNewMessage('');
+    } catch {
+      setSendError('Message could not be sent. Reconnect and try again.');
+    }
   };
 
   // Scoped styles for the custom scrollbar + subtle entrance motion.
@@ -147,7 +201,7 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
   const initial = (receiverName || 'L').charAt(0).toUpperCase();
 
   return (
-    <div className="flex flex-col bg-white border border-[#E7E2D9]/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] rounded-[28px] overflow-hidden h-[550px] font-sans">
+    <div className="flex flex-col bg-white border border-[#E7E2D9]/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] rounded-[28px] overflow-hidden h-full min-h-0 font-sans">
       <style>{chatStyles}</style>
 
       {/* Header */}
@@ -161,10 +215,17 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
           </h3>
           <p className="text-[12px] text-white/45 flex items-center gap-1.5 mt-0.5">
             <Lock className="w-3 h-3" strokeWidth={2} />
-            Private conversation
+            {connection === 'connected' ? 'Private conversation · Connected' : connection === 'connecting' ? 'Connecting…' : 'Disconnected'}
           </p>
         </div>
       </div>
+
+      {connection === 'disconnected' && (
+        <div role="status" className="border-b bg-amber-50 p-3 text-sm text-amber-900 flex items-center justify-between gap-2">
+          <span>Chat is offline. Your draft is kept.</span>
+          <button type="button" className="font-semibold underline" onClick={reconnect}>Reconnect</button>
+        </div>
+      )}
 
       {/* Messages */}
       <div
@@ -185,6 +246,8 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
               </div>
             ))}
           </div>
+        ) : historyError ? (
+          <LoadError message="Unable to load message history." onRetry={reconnect} />
         ) : messages.length === 0 ? (
           <div className="text-center h-full flex flex-col items-center justify-center px-6">
             <div className="w-12 h-12 rounded-full bg-white shadow-[0_4px_16px_rgb(0,0,0,0.05)] ring-1 ring-[#EDE9DF] flex items-center justify-center mb-3">
@@ -202,7 +265,7 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
             const showDayDivider = !prev || !isSameDay(prev.created_at, msg.created_at);
 
             return (
-              <div key={index} className="chat-message-in">
+              <div key={msg.id} className="chat-message-in">
                 {showDayDivider && (
                   <div className="flex items-center justify-center py-3">
                     <span className="text-[11px] font-medium text-[#B5AE9C] bg-[#FAF8F4] px-2">
@@ -261,7 +324,7 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
           />
           <button
             type="submit"
-            disabled={!newMessage.trim()}
+            disabled={!newMessage.trim() || connection !== 'connected'}
             aria-label="Send message"
             className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex justify-center items-center rounded-full text-white transition-all duration-200 motion-reduce:transition-none bg-gradient-to-br from-[#232320] to-[#161614] hover:from-[#3F6652] hover:to-[#2C4A3B] active:scale-90 disabled:bg-none disabled:bg-[#EDE9DF] disabled:text-[#C3BDAC] disabled:cursor-not-allowed shadow-sm disabled:shadow-none"
           >
@@ -273,4 +336,8 @@ const ChatWindow = ({ receiverId, propertyId, receiverName }) => {
   );
 };
 
-export default ChatWindow;
+// A peer or property change discards the old view and draft immediately.
+// History is peer-wide, matching the existing backend API.
+export default function ChatWindow(props) {
+  return <Conversation key={`${props.receiverId}:${props.propertyId ?? ''}`} {...props} />;
+}

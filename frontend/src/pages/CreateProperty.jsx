@@ -114,7 +114,7 @@ const CreateProperty = () => {
             <h1 className="text-3xl font-extrabold text-ink-900 tracking-tight mb-2">
               List a <span className="font-serif italic font-medium text-brand-600">New Property</span>
             </h1>
-            <p className="text-ink-500 text-[15px]">Fill in the details below to publish your property on the market.</p>
+            <p className="text-ink-500 text-[15px]">Add your property details and save a draft. Submit it for moderation from your dashboard.</p>
           </div>
 
           {error && (
@@ -137,14 +137,14 @@ const CreateProperty = () => {
               
               <div className="space-y-5">
                 <div>
-                  <label className={labelClass}>Property Title</label>
-                  <input type="text" name="title" value={formData.title} onChange={handleChange} required className={inputClass} placeholder="e.g. Luxury 2-Bedroom Apartment in DHA" />
+                  <label htmlFor="create-title" className={labelClass}>Property Title</label>
+                  <input type="text" id="create-title" name="title" value={formData.title} onChange={handleChange} required className={inputClass} placeholder="e.g. Luxury 2-Bedroom Apartment in DHA" />
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   <div>
-                    <label className={labelClass}>Property Type</label>
-                    <select name="property_type" value={formData.property_type} onChange={handleChange} className={`${inputClass} cursor-pointer`}>
+                    <label htmlFor="create-property_type" className={labelClass}>Property Type</label>
+                    <select id="create-property_type" name="property_type" value={formData.property_type} onChange={handleChange} className={`${inputClass} cursor-pointer`}>
                       <option value="Apartment">Apartment</option>
                       <option value="House">House</option>
                       <option value="Banglow">Banglow</option>
@@ -153,10 +153,10 @@ const CreateProperty = () => {
                     </select>
                   </div>
                   <div>
-                    <label className={labelClass}>Monthly Rent (Rs.)</label>
+                    <label htmlFor="create-rent" className={labelClass}>Monthly Rent (Rs.)</label>
                     <div className="relative">
                       <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-ink-400" />
-                      <input type="number" name="rent" value={formData.rent} onChange={handleChange} required className={`${inputClass} pl-12`} placeholder="80000" />
+                      <input type="number" id="create-rent" name="rent" value={formData.rent} onChange={handleChange} required className={`${inputClass} pl-12`} placeholder="80000" />
                     </div>
                   </div>
                 </div>
@@ -174,12 +174,12 @@ const CreateProperty = () => {
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
-                  <label className={labelClass}>City</label>
-                  <input type="text" name="city" value={formData.city} onChange={handleChange} required className={inputClass} placeholder="e.g. Karachi" />
+                  <label htmlFor="create-city" className={labelClass}>City</label>
+                  <input type="text" id="create-city" name="city" value={formData.city} onChange={handleChange} required className={inputClass} placeholder="e.g. Karachi" />
                 </div>
                 <div>
-                  <label className={labelClass}>Area / Neighborhood</label>
-                  <input type="text" name="location" value={formData.location} onChange={handleChange} required className={inputClass} placeholder="e.g. Gulshan-e-Iqbal" />
+                  <label htmlFor="create-location" className={labelClass}>Area / Neighborhood</label>
+                  <input type="text" id="create-location" name="location" value={formData.location} onChange={handleChange} required className={inputClass} placeholder="e.g. Gulshan-e-Iqbal" />
                 </div>
               </div>
             </div>
@@ -195,16 +195,16 @@ const CreateProperty = () => {
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-6">
                 <div>
-                  <label className={labelClass}>Area (Sq Yd)</label>
-                  <input type="number" name="area" value={formData.area} onChange={handleChange} required className={inputClass} placeholder="240" />
+                  <label htmlFor="create-area" className={labelClass}>Area (Sq Yd)</label>
+                  <input type="number" id="create-area" name="area" value={formData.area} onChange={handleChange} required className={inputClass} placeholder="240" />
                 </div>
                 <div>
-                  <label className={labelClass}>Bedrooms</label>
-                  <input type="number" name="bedrooms" value={formData.bedrooms} onChange={handleChange} required className={inputClass} placeholder="3" />
+                  <label htmlFor="create-bedrooms" className={labelClass}>Bedrooms</label>
+                  <input type="number" id="create-bedrooms" name="bedrooms" value={formData.bedrooms} onChange={handleChange} required className={inputClass} placeholder="3" />
                 </div>
                 <div>
-                  <label className={labelClass}>Bathrooms</label>
-                  <input type="number" name="bathrooms" value={formData.bathrooms} onChange={handleChange} required className={inputClass} placeholder="3" />
+                  <label htmlFor="create-bathrooms" className={labelClass}>Bathrooms</label>
+                  <input type="number" id="create-bathrooms" name="bathrooms" value={formData.bathrooms} onChange={handleChange} required className={inputClass} placeholder="3" />
                 </div>
               </div>
 
@@ -239,10 +239,10 @@ const CreateProperty = () => {
               </div>
               
               <div className="mb-6">
-                <label className={labelClass}>Upload Property Images</label>
+                <p className={labelClass}>Upload Property Images</p>
                 <div className="relative border-2 border-dashed border-brand-200 bg-brand-50/50 rounded-2xl p-8 text-center hover:bg-brand-50 hover:border-brand-300 transition-colors cursor-pointer">
                   <input 
-                    type="file" 
+                    type="file" aria-label="Upload property images"
                     multiple 
                     accept="image/*"
                     onChange={handleImageChange}
@@ -262,8 +262,8 @@ const CreateProperty = () => {
                         <img src={src} alt={`Preview ${index}`} className="w-full h-24 object-cover" />
                         <button 
                           type="button" 
-                          onClick={() => removeImage(index)}
-                          className="absolute top-1.5 right-1.5 bg-ink-900/80 backdrop-blur-sm text-white p-1 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                          onClick={() => removeImage(index)} aria-label={`Remove photo ${index + 1}`}
+                          className="absolute top-1.5 right-1.5 bg-ink-900/80 backdrop-blur-sm text-white p-1 rounded-full opacity-100 transition-opacity"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -274,8 +274,8 @@ const CreateProperty = () => {
               </div>
 
               <div>
-                <label className={labelClass}>Detailed Description</label>
-                <textarea name="description" value={formData.description} onChange={handleChange} required rows="5" className={inputClass} placeholder="Tell potential tenants what makes this property special..."></textarea>
+                <label htmlFor="create-description" className={labelClass}>Detailed Description</label>
+                <textarea id="create-description" name="description" value={formData.description} onChange={handleChange} required rows="5" className={inputClass} placeholder="Tell potential tenants what makes this property special..."></textarea>
               </div>
             </div>
 
@@ -283,9 +283,9 @@ const CreateProperty = () => {
             <div className="lg:hidden flex justify-end pt-2">
               <button type="submit" disabled={isSubmitting} className="w-full bg-ink-900 hover:bg-brand-600 text-white font-bold py-4 px-8 rounded-xl transition-colors duration-200 shadow-lg shadow-ink-900/15 active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100">
                 {isSubmitting ? (
-                  <><Loader2 className="w-5 h-5 animate-spin" /> Publishing...</>
+                  <><Loader2 className="w-5 h-5 animate-spin" /> Saving draft...</>
                 ) : (
-                  <><PlusCircle className="w-[18px] h-[18px]" strokeWidth={2.25} /> Publish Property</>
+                  <><PlusCircle className="w-[18px] h-[18px]" strokeWidth={2.25} /> Save Draft</>
                 )}
               </button>
             </div>
@@ -300,8 +300,8 @@ const CreateProperty = () => {
           
           {/* Desktop Submit Button Card */}
           <div className="hidden lg:block bg-white p-6 md:p-8 rounded-3xl shadow-card border border-ink-900/6">
-            <h3 className="text-lg font-bold text-ink-900 mb-2">Ready to Publish?</h3>
-            <p className="text-ink-500 text-sm mb-6 leading-relaxed">Your property will be listed and submitted for review. It will become visible to potential tenants once approved.</p>
+            <h3 className="text-lg font-bold text-ink-900 mb-2">Ready to save your draft?</h3>
+            <p className="text-ink-500 text-sm mb-6 leading-relaxed">Your draft stays private until you submit it for moderation and an administrator approves it.</p>
             <button 
               type="submit" 
               form="property-form" 
@@ -309,9 +309,9 @@ const CreateProperty = () => {
               className="w-full bg-ink-900 hover:bg-brand-600 text-white font-bold py-4 px-6 rounded-xl transition-colors duration-200 shadow-lg shadow-ink-900/15 active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               {isSubmitting ? (
-                <><Loader2 className="w-5 h-5 animate-spin" /> Publishing...</>
+                <><Loader2 className="w-5 h-5 animate-spin" /> Saving draft...</>
               ) : (
-                <><PlusCircle className="w-[18px] h-[18px]" strokeWidth={2.25} /> Publish Property</>
+                <><PlusCircle className="w-[18px] h-[18px]" strokeWidth={2.25} /> Save Draft</>
               )}
             </button>
           </div>

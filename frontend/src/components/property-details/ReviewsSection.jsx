@@ -1,4 +1,5 @@
 import { Star } from 'lucide-react';
+import LoadError from '../LoadError';
 import { Link } from 'react-router-dom';
 
 const StarRow = ({ rating }) => (
@@ -35,6 +36,9 @@ const NoReviewsIllustration = () => (
 
 const ReviewsSection = ({
   reviews,
+  loading = false,
+  error = false,
+  onRetry,
   averageRating,
   isTenant,
   propertyId,
@@ -43,14 +47,18 @@ const ReviewsSection = ({
     <div className="py-8">
       <h2 className="text-xl font-semibold text-slate-900 mb-8 flex items-center gap-2">
         <Star className="w-5 h-5 fill-slate-900 text-slate-900" />
-        {reviews.length > 0 ? `${averageRating} \u00b7 ${reviews.length} reviews` : 'No reviews yet'}
+        {loading || error ? 'Reviews' : reviews.length > 0 ? `${averageRating} \u00b7 ${reviews.length} reviews` : 'No reviews yet'}
       </h2>
 
       {isTenant && <Link className="underline text-sm text-[#3F6652]" to={`/dashboard?tab=rentals&property=${propertyId}`}>
         Review a confirmed or completed stay in My Rentals
       </Link>}
 
-      {reviews.length === 0 ? (
+      {loading ? (
+        <p role="status" className="text-sm text-slate-600">Loading reviews…</p>
+      ) : error ? (
+        <LoadError message="Reviews could not be loaded." onRetry={onRetry} />
+      ) : reviews.length === 0 ? (
         <div className="flex flex-col items-center text-center py-10">
           <NoReviewsIllustration />
           <p className="mt-4 text-slate-500 text-[15px] max-w-xs">
@@ -82,7 +90,7 @@ const ReviewsSection = ({
               </div>
               <StarRow rating={review.rating} />
               <p className="text-slate-700 text-[15px] leading-relaxed line-clamp-4 mt-2">
-                {review.comment}
+                {review.comment == null ? 'No written comment was recorded.' : review.comment}
               </p>
             </div>
           ))}

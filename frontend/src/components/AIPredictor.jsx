@@ -57,18 +57,18 @@ const AIPredictor = () => {
           <Sparkles className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-lg font-bold text-[#1B1B18]">AI Fair Rent Predictor</h3>
-          <p className="text-xs text-[#736E60]">Get smart pricing estimates for your property</p>
+          <h3 className="text-lg font-bold text-[#1B1B18]">AI Rent Estimate</h3>
+          <p className="text-xs text-[#736E60]">Demonstration model trained on synthetic listings, not a market valuation.</p>
         </div>
       </div>
 
       <form onSubmit={handlePredict} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">City</label>
+            <label htmlFor="prediction-city" className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">City</label>
             <div className="relative">
               <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <select name="city" value={formData.city} onChange={handleChange} className="w-full pl-9 pr-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <select id="prediction-city" name="city" value={formData.city} onChange={handleChange} className="w-full pl-9 pr-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 <option value="Karachi">Karachi</option>
                 <option value="Lahore">Lahore</option>
                 <option value="Islamabad">Islamabad</option>
@@ -78,19 +78,19 @@ const AIPredictor = () => {
             </div>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">Area (Sq Ft)</label>
-            <input type="number" name="area" value={formData.area} onChange={handleChange} placeholder="e.g. 1200" required className="w-full px-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <label htmlFor="prediction-area" className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">Area (Sq Ft)</label>
+            <input type="number" id="prediction-area" name="area" value={formData.area} onChange={handleChange} placeholder="e.g. 1200" required className="w-full px-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">Bedrooms</label>
-            <input type="number" name="bedrooms" min="1" value={formData.bedrooms} onChange={handleChange} className="w-full px-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <label htmlFor="prediction-bedrooms" className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">Bedrooms</label>
+            <input type="number" id="prediction-bedrooms" name="bedrooms" min="1" value={formData.bedrooms} onChange={handleChange} className="w-full px-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">Bathrooms</label>
-            <input type="number" name="bathrooms" min="1" value={formData.bathrooms} onChange={handleChange} className="w-full px-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <label htmlFor="prediction-bathrooms" className="block text-xs font-semibold text-slate-800 uppercase tracking-wider mb-1.5 ml-1">Bathrooms</label>
+            <input type="number" id="prediction-bathrooms" name="bathrooms" min="1" value={formData.bathrooms} onChange={handleChange} className="w-full px-3 py-2.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
         </div>
 

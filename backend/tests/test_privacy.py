@@ -212,3 +212,34 @@ def test_malformed_chat(client, world):
             socket.receive_json()
         assert closed.value.code == 1008
         assert not closed.value.reason
+
+
+def test_legacy_null_review_comment_is_preserved(client, world, listing):
+    from app.core.database import SessionLocal
+    from app.models import Review
+
+    with SessionLocal.begin() as db:
+        row = Review(property_id=listing, tenant_id=world.tenant.id, rating=4,
+                     comment=None, verification="LEGACY_UNVERIFIED")
+        db.add(row)
+        db.flush()
+        review_id = row.id
+
+    response = client.get(f"{BASE}/{listing}/reviews")
+    assert response.status_code == 200
+    posted, = response.json()
+    assert posted["id"] == review_id
+    assert posted["comment"] is None
+    assert posted["rating"] == 4
+    assert posted["verification"] == "LEGACY_UNVERIFIED"
+    assert posted["tenant"] == {"name": "renter"}
+    assert not posted["is_mine"]
+    assert client.get(f"{BASE}/{listing}").status_code == 200
+    with SessionLocal() as db:
+        assert db.get(Review, review_id).comment is None
+
+
+def test_new_review_requires_text_comment(client, world, listing, completed_review):
+    response = client.post(f"{BASE}/{listing}/reviews", headers=world.tenant.headers,
+                           json=dict(completed_review, comment=None))
+    assert response.status_code == 422

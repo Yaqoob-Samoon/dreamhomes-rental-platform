@@ -1,7 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
-import { Search, MapPin, Bed, Home, Filter, Loader2, Sparkles, SlidersHorizontal } from 'lucide-react';
+import useLatestRequest from '../hooks/useLatestRequest';
+import { filterParams } from '../requests';
+import LoadError from '../components/LoadError';
+import { Search, MapPin, Bed, Home, Loader2, SlidersHorizontal } from 'lucide-react';
 
 // ---- Formatting Helper ----
 function formatRentPKR(amount) {
@@ -10,51 +13,55 @@ function formatRentPKR(amount) {
   return `PKR ${n.toLocaleString()}`;
 }
 
+const EMPTY_FILTERS = { city: '', property_type: '', bedrooms: '', min_rent: '', max_rent: '' };
+
 const Properties = () => {
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
   
-  // Filter States
-  const [filters, setFilters] = useState({
-    city: '',
-    property_type: '',
-    bedrooms: '',
-    min_rent: '',
-    max_rent: ''
-  });
+  const [error, setError] = useState('');
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
+  const latest = useLatestRequest();
 
-  const fetchProperties = async () => {
-    setLoading(true);
+  const readProperties = useCallback(async (searchFilters) => {
+    const request = latest.start();
     try {
-      const activeFilters = Object.fromEntries(
-        Object.entries(filters).filter(([_, v]) => v !== '')
-      );
-      
-      const response = await api.get('/properties/', { params: activeFilters });
-      setProperties(response.data);
-    } catch (err) {
-      console.error("Failed to fetch properties", err?.response?.status);
+      const response = await api.get('/properties/', { params: filterParams(searchFilters), signal: request.signal });
+      if (request.isCurrent()) setProperties(response.data);
+    } catch {
+      if (request.isCurrent()) {
+        setProperties([]);
+        setError('Unable to load properties. Please try again.');
+      }
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
     }
+  }, [latest]);
+
+  const fetchProperties = (searchFilters) => {
+    setLoading(true);
+    setError('');
+    setAppliedFilters(searchFilters);
+    void readProperties(searchFilters);
   };
 
   useEffect(() => {
-    fetchProperties();
-  }, []);
+    void readProperties(EMPTY_FILTERS);
+  }, [readProperties]);
 
   const handleFilterChange = (e) => {
-    setFilters({ ...filters, [e.target.name]: e.target.value });
+    setFilters(previous => ({ ...previous, [e.target.name]: e.target.value }));
   };
 
   const applyFilters = (e) => {
     e.preventDefault();
-    fetchProperties();
+    fetchProperties(filters);
   };
 
   const clearFilters = () => {
-    setFilters({ city: '', property_type: '', bedrooms: '', min_rent: '', max_rent: '' });
-    setTimeout(() => fetchProperties(), 0); 
+    setFilters(EMPTY_FILTERS);
+    fetchProperties(EMPTY_FILTERS);
   };
 
   return (
@@ -79,12 +86,12 @@ const Properties = () => {
           <form onSubmit={applyFilters} className="space-y-5">
             {/* City Filter */}
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">City</label>
+              <label htmlFor="filter-city" className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">City</label>
               <div className="relative">
                 <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input 
                   type="text" 
-                  name="city"
+                  id="filter-city" name="city"
                   value={filters.city}
                   onChange={handleFilterChange}
                   placeholder="e.g. Karachi" 
@@ -95,9 +102,9 @@ const Properties = () => {
 
             {/* Property Type Filter */}
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">Property Type</label>
+              <label htmlFor="filter-type" className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">Property Type</label>
               <select 
-                name="property_type"
+                id="filter-type" name="property_type"
                 value={filters.property_type}
                 onChange={handleFilterChange}
                 className="w-full px-4 py-3 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all cursor-pointer appearance-none bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2220%22%20height%3D%2220%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cpath%20d%3D%22M5%207l5%205%205-5%22%20stroke%3D%22%2364748B%22%20stroke-width%3D%221.5%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[position:right_1rem_center]"
@@ -112,12 +119,12 @@ const Properties = () => {
 
             {/* Bedrooms Filter */}
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">Bedrooms</label>
+              <label htmlFor="filter-bedrooms" className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">Bedrooms</label>
               <div className="relative">
                 <Bed className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input 
                   type="number" 
-                  name="bedrooms"
+                  id="filter-bedrooms" name="bedrooms"
                   min="1"
                   value={filters.bedrooms}
                   onChange={handleFilterChange}
@@ -129,23 +136,23 @@ const Properties = () => {
 
             {/* Rent Range Filter */}
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">Price Range (PKR)</label>
+              <p className="block text-xs font-semibold uppercase tracking-wider text-[#736E60] mb-2">Price Range (PKR)</p>
               <div className="flex gap-2">
                 <input 
                   type="number" 
-                  name="min_rent"
+                  name="min_rent" aria-label="Minimum monthly rent (PKR)" min="0"
                   value={filters.min_rent}
                   onChange={handleFilterChange}
                   placeholder="Min" 
-                  className="w-full px-3 py-3 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all placeholder:text-slate-400"
+                  className="min-w-0 w-full px-3 py-3 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all placeholder:text-slate-400"
                 />
                 <input 
                   type="number" 
-                  name="max_rent"
+                  name="max_rent" aria-label="Maximum monthly rent (PKR)" min="0"
                   value={filters.max_rent}
                   onChange={handleFilterChange}
                   placeholder="Max" 
-                  className="w-full px-3 py-3 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all placeholder:text-slate-400"
+                  className="min-w-0 w-full px-3 py-3 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all placeholder:text-slate-400"
                 />
               </div>
             </div>
@@ -168,15 +175,17 @@ const Properties = () => {
             <h1 className="text-3xl font-bold tracking-tight text-[#1B1B18]">Explore Properties</h1>
             <p className="text-[#736E60] text-sm mt-1">Discover verified rental spaces tailored to your needs.</p>
           </div>
-          <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[#FAF8F4] border border-[#E7E2D9] text-[#736E60]">
+          {!loading && !error && <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[#FAF8F4] border border-[#E7E2D9] text-[#736E60]" role="status">
             {properties.length} {properties.length === 1 ? 'Property' : 'Properties'} available
-          </span>
+          </span>}
         </div>
         
         {loading ? (
           <div className="flex justify-center items-center min-h-[50vh]">
             <Loader2 className="w-8 h-8 animate-spin text-[#1B1B18]" />
           </div>
+        ) : error ? (
+          <LoadError message={error} onRetry={() => fetchProperties(appliedFilters)} />
         ) : properties.length === 0 ? (
           <div className="bg-[#FAF8F4] border border-[#E7E2D9] rounded-3xl p-16 text-center shadow-sm flex flex-col items-center">
             <div className="w-16 h-16 rounded-full bg-white shadow-sm flex items-center justify-center mb-4 border border-[#E7E2D9]">

@@ -71,31 +71,31 @@ const Register = () => {
         <form onSubmit={handleRegister} className="relative z-10 space-y-4">
           <div className="relative">
             <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input type="text" name="name" value={formData.name} onChange={handleChange} required className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Full Name" />
+            <input aria-label="Full name" autoComplete="name" type="text" name="name" value={formData.name} onChange={handleChange} required className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Full Name" />
           </div>
 
           <div className="relative">
             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input type="email" name="email" value={formData.email} onChange={handleChange} required className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Email Address" />
+            <input aria-label="Email address" autoComplete="email" type="email" name="email" value={formData.email} onChange={handleChange} required className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Email Address" />
           </div>
           
           <div className="relative">
             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input type="password" name="password" value={formData.password} onChange={handleChange} required className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Create a Password" />
+            <input aria-label="Create a password" autoComplete="new-password" type="password" name="password" value={formData.password} onChange={handleChange} required className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Create a Password" />
           </div>
 
           <div className="relative">
             <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input type="text" name="phone" value={formData.phone} onChange={handleChange} className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Phone Number (Optional)" />
+            <input aria-label="Phone number (optional)" autoComplete="tel" type="text" name="phone" value={formData.phone} onChange={handleChange} className="w-full pl-11 pr-4 py-3.5 bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-slate-900 placeholder-slate-400 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all" placeholder="Phone Number (Optional)" />
           </div>
 
           <div className="pt-2">
-            <label className="block text-slate-800 text-xs font-semibold uppercase tracking-wider mb-2 ml-1">Account Type</label>
-            <div className="grid grid-cols-2 gap-2 bg-[#FAF8F4] p-1.5 rounded-2xl border border-[#E7E2D9]">
-              <button type="button" onClick={() => setFormData({ ...formData, role: 'TENANT' })} className={`flex flex-col items-center gap-1.5 py-3 rounded-xl text-sm font-semibold transition-all duration-150 ${formData.role === 'TENANT' ? 'bg-[#1B1B18] text-white shadow-sm' : 'text-[#736E60] hover:text-[#1B1B18]'}`}>
+            <p id="account-type-label" className="block text-slate-800 text-xs font-semibold uppercase tracking-wider mb-2 ml-1">Account Type</p>
+            <div role="group" aria-labelledby="account-type-label" className="grid grid-cols-2 gap-2 bg-[#FAF8F4] p-1.5 rounded-2xl border border-[#E7E2D9]">
+              <button type="button" aria-pressed={formData.role === 'TENANT'} onClick={() => setFormData({ ...formData, role: 'TENANT' })} className={`flex flex-col items-center gap-1.5 py-3 rounded-xl text-sm font-semibold transition-all duration-150 ${formData.role === 'TENANT' ? 'bg-[#1B1B18] text-white shadow-sm' : 'text-[#736E60] hover:text-[#1B1B18]'}`}>
                 <Search className={`w-4 h-4 ${formData.role === 'TENANT' ? 'text-white' : 'text-slate-400'}`} strokeWidth={2} /> Tenant
               </button>
-              <button type="button" onClick={() => setFormData({ ...formData, role: 'LANDLORD' })} className={`flex flex-col items-center gap-1.5 py-3 rounded-xl text-sm font-semibold transition-all duration-150 ${formData.role === 'LANDLORD' ? 'bg-[#1B1B18] text-white shadow-sm' : 'text-[#736E60] hover:text-[#1B1B18]'}`}>
+              <button type="button" aria-pressed={formData.role === 'LANDLORD'} onClick={() => setFormData({ ...formData, role: 'LANDLORD' })} className={`flex flex-col items-center gap-1.5 py-3 rounded-xl text-sm font-semibold transition-all duration-150 ${formData.role === 'LANDLORD' ? 'bg-[#1B1B18] text-white shadow-sm' : 'text-[#736E60] hover:text-[#1B1B18]'}`}>
                 <Building2 className={`w-4 h-4 ${formData.role === 'LANDLORD' ? 'text-white' : 'text-slate-400'}`} strokeWidth={2} /> Landlord
               </button>
             </div>

@@ -1,6 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../api';
+import useLatestRequest from '../hooks/useLatestRequest';
+import LoadError from '../components/LoadError';
+import ModalDialog from '../components/ModalDialog';
 import {
   MapPin, Bed, Bath, ArrowLeft, CheckCircle,
   XCircle, Heart, Building2, Share2,
@@ -24,6 +27,15 @@ const PropertyDetailsContent = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isFavorite, setIsFavorite] = useState(false);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewsError, setReviewsError] = useState(false);
+  const [tenantState, setTenantState] = useState('loading');
+  const [shareStatus, setShareStatus] = useState('');
+  const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const favoriteGuard = useRef(false);
+  const propertyRequest = useLatestRequest();
+  const reviewsRequest = useLatestRequest();
+  const tenantRequest = useLatestRequest();
 
   // Modals & Gallery State
   const [showChatModal, setShowChatModal] = useState(false);
@@ -46,53 +58,103 @@ const PropertyDetailsContent = () => {
     }
   }
 
-  const fetchPropertyData = async () => {
+  const readProperty = useCallback(async () => {
+    const request = propertyRequest.start();
     try {
-      setLoading(true);
-      setError('');
-      const [propResponse, reviewsResponse] = await Promise.all([
-        api.get(`/properties/${id}`),
-        api.get(`/properties/${id}/reviews`)
-      ]);
-
-      setProperty(propResponse.data);
-      setReviews(reviewsResponse.data);
-
-      if (isTenant) {
-        const [favResponse, apps] = await Promise.all([api.get('/properties/me/favorites'), api.get('/applications/me')]);
-        setPending(apps.data.some(a => a.property_id === Number(id) && a.status === 'PENDING'));
-        const isSaved = favResponse.data.some(p => p.id === parseInt(id));
-        setIsFavorite(isSaved);
-      }
+      const response = await api.get(`/properties/${id}`, { signal: request.signal });
+      if (request.isCurrent()) setProperty(response.data);
     } catch (err) {
-      setError(err.response?.status === 404
+      if (request.isCurrent()) setError(err.response?.status === 404
         ? 'This property is no longer available.'
         : 'Failed to load property details.');
     } finally {
-      setLoading(false);
+      if (request.isCurrent()) setLoading(false);
     }
+  }, [id, propertyRequest]);
+
+  const readReviews = useCallback(async () => {
+    const request = reviewsRequest.start();
+    try {
+      const response = await api.get(`/properties/${id}/reviews`, { signal: request.signal });
+      if (request.isCurrent()) setReviews(response.data);
+    } catch {
+      if (request.isCurrent()) {
+        setReviews([]);
+        setReviewsError(true);
+      }
+    } finally {
+      if (request.isCurrent()) setReviewsLoading(false);
+    }
+  }, [id, reviewsRequest]);
+
+  const readTenantState = useCallback(async () => {
+    if (!isTenant) return;
+    const request = tenantRequest.start();
+    try {
+      const [favResponse, apps] = await Promise.all([
+        api.get('/properties/me/favorites', { signal: request.signal }),
+        api.get('/applications/me', { signal: request.signal }),
+      ]);
+      if (!request.isCurrent()) return;
+      setPending(apps.data.some(a => a.property_id === Number(id) && a.status === 'PENDING'));
+      setIsFavorite(favResponse.data.some(p => p.id === Number(id)));
+      setTenantState('ready');
+    } catch {
+      if (request.isCurrent()) setTenantState('error');
+    }
+  }, [id, isTenant, tenantRequest]);
+
+  const fetchPropertyData = () => {
+    setLoading(true);
+    setError('');
+    void readProperty();
+  };
+  const fetchReviews = () => {
+    setReviewsError(false);
+    setReviewsLoading(true);
+    void readReviews();
+  };
+  const fetchTenantState = () => {
+    if (!isTenant) return;
+    setTenantState('loading');
+    void readTenantState();
   };
 
   useEffect(() => {
-    fetchPropertyData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, isTenant]);
+    void readProperty();
+    void readReviews();
+    void readTenantState();
+  }, [readProperty, readReviews, readTenantState]);
 
   const handleToggleFavorite = async () => {
     if (!isTenant) {
       alert("Please log in as a Tenant to save properties.");
       return;
     }
-
-    // Optimistic UI Update
-    const previousState = isFavorite;
-    setIsFavorite(!isFavorite);
-
+    if (tenantState !== 'ready' || favoriteGuard.current) return;
+    favoriteGuard.current = true;
+    setFavoriteBusy(true);
     try {
-      await api.post(`/properties/${id}/favorite`);
+      const response = await api.post(`/properties/${id}/favorite`);
+      setIsFavorite(response.data.is_favorite);
     } catch {
-      setIsFavorite(previousState);
-      alert("Failed to update favorite.");
+      setTenantState('error');
+    } finally {
+      favoriteGuard.current = false;
+      setFavoriteBusy(false);
+    }
+  };
+
+  const handleShare = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: property.title, url: window.location.href });
+        return;
+      }
+      await navigator.clipboard.writeText(window.location.href);
+      setShareStatus('Link copied.');
+    } catch (err) {
+      if (err.name !== 'AbortError') setShareStatus('Copy the listing URL from your address bar.');
     }
   };
 
@@ -101,7 +163,7 @@ const PropertyDetailsContent = () => {
       alert("Please log in to contact the landlord.");
       return;
     }
-    if (property?.landlord_id === currentUserId) {
+    if (Number(property?.landlord_id) === Number(currentUserId)) {
       alert("You cannot chat with yourself on your own property.");
       return;
     }
@@ -117,6 +179,7 @@ const PropertyDetailsContent = () => {
       alert("Only tenants can apply for properties.");
       return;
     }
+    if (tenantState !== 'ready' || pending) return;
     setShowApplyModal(true);
   };
 
@@ -126,7 +189,7 @@ const PropertyDetailsContent = () => {
 
   if (loading) return <PropertyDetailsSkeleton />;
 
-  if (error) return <ErrorState message={error} onRetry={fetchPropertyData} />;
+  if (error) return <ErrorState message={error} onRetry={() => { fetchPropertyData(); fetchReviews(); fetchTenantState(); }} />;
 
   if (!property) return null;
 
@@ -139,11 +202,12 @@ const PropertyDetailsContent = () => {
           <ArrowLeft className="w-4 h-4 mr-2" /> Back to explore
         </Link>
         <div className="flex items-center gap-4">
-          <button className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors">
+          <button type="button" onClick={handleShare} className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors">
             <Share2 className="w-4 h-4" /> Share
           </button>
           <button
             onClick={handleToggleFavorite}
+            disabled={favoriteBusy || (isTenant && tenantState !== 'ready')}
             aria-pressed={isFavorite}
             className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
           >
@@ -152,6 +216,9 @@ const PropertyDetailsContent = () => {
           </button>
         </div>
       </div>
+
+      {shareStatus && <p role="status" className="mb-3 text-sm text-slate-600">{shareStatus}</p>}
+      {isTenant && tenantState === 'error' && <LoadError message="Your account-specific listing actions could not be loaded." onRetry={fetchTenantState} />}
 
       <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 mb-6 leading-tight">
         {property.title}
@@ -267,6 +334,9 @@ const PropertyDetailsContent = () => {
 
           <ReviewsSection
             reviews={reviews}
+            loading={reviewsLoading}
+            error={reviewsError}
+            onRetry={fetchReviews}
             averageRating={averageRating}
             isTenant={isTenant}
             propertyId={property.id}
@@ -276,7 +346,7 @@ const PropertyDetailsContent = () => {
         {/* RIGHT COLUMN: STICKY ACTION CARD */}
         <StickyActionCard
           property={property}
-          applyLabel={pending ? 'Application pending' : token && !isTenant ? 'Tenants only' : ''}
+          applyLabel={token && !isTenant ? 'Tenants only' : isTenant && tenantState !== 'ready' ? 'Checking eligibility' : pending ? 'Application pending' : ''}
           onApply={handleApplyClick}
           onContact={handleContactClick}
         />
@@ -284,18 +354,16 @@ const PropertyDetailsContent = () => {
 
       {/* MODALS */}
       {showChatModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl max-w-lg w-full h-[600px] max-h-[85vh] shadow-2xl relative overflow-hidden flex flex-col animate-in fade-in zoom-in duration-200">
-            <button
-              onClick={() => setShowChatModal(false)}
-              aria-label="Close chat"
-              className="absolute top-4 right-4 z-20 bg-white/50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900 p-2 rounded-full text-slate-700 transition-colors"
-            >
+        <ModalDialog label="Contact landlord" onClose={() => setShowChatModal(false)}
+          className="m-auto w-[92vw] max-w-lg max-h-[85vh] overflow-hidden rounded-3xl bg-white backdrop:bg-slate-900/60">
+          <div className="relative h-[550px] max-h-[85vh] flex flex-col">
+            <button type="button" onClick={() => setShowChatModal(false)} aria-label="Close chat"
+              className="absolute top-3 right-3 z-20 bg-white hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-slate-900 p-2 rounded-full text-slate-700">
               &times;
             </button>
             <ChatWindow receiverId={property.landlord_id} propertyId={property.id} receiverName="Landlord" />
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       <ApplicationModal key={property.id} isOpen={showApplyModal} onClose={() => setShowApplyModal(false)} propertyId={property.id} propertyTitle={property.title} />
@@ -312,10 +380,13 @@ const PropertyDetailsContent = () => {
   );
 };
 
-const PropertyDetails = () => (
-  <PropertyDetailsErrorBoundary>
-    <PropertyDetailsContent />
-  </PropertyDetailsErrorBoundary>
-);
+const PropertyDetails = () => {
+  const { id } = useParams();
+  return (
+    <PropertyDetailsErrorBoundary key={id}>
+      <PropertyDetailsContent />
+    </PropertyDetailsErrorBoundary>
+  );
+};
 
 export default PropertyDetails;

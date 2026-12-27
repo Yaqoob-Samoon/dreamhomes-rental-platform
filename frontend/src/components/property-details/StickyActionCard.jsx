@@ -74,13 +74,13 @@ const StickyActionCard = ({ property, onApply, onContact, applyLabel }) => {
         </div>
 
         <div className="text-center">
-          <p className="text-[#8C8676] text-xs font-medium mb-4">You won't be charged yet</p>
+          <p className="text-[#736E60] text-xs font-medium mb-4">You won't be charged yet</p>
         </div>
 
-        {/* AI Fair Rent Check UI */}
+        {/* AI Rent Estimate UI */}
         <div className="mt-8 p-5 bg-[#FAF8F4] rounded-2xl border border-[#E7E2D9]">
           <div className="flex items-center gap-2 text-[#1B1B18] font-semibold mb-3 text-sm">
-            <Sparkles className="w-4 h-4 text-[#3F6652]" /> AI Fair Rent Check
+            <Sparkles className="w-4 h-4 text-[#3F6652]" /> AI Rent Estimate
           </div>
           
           {loading ? (
@@ -101,12 +101,12 @@ const StickyActionCard = ({ property, onApply, onContact, applyLabel }) => {
                 ></div>
               </div>
               
-              <p className="text-xs text-[#8C8676] mt-3 leading-relaxed">
-                Based on machine learning data for {property.bedrooms}-bed properties in {property.city}. AI fair range is PKR {aiPrediction.price_range_min.toLocaleString()} to PKR {aiPrediction.price_range_max.toLocaleString()}.
+              <p className="text-xs text-[#736E60] mt-3 leading-relaxed">
+                Trained on synthetic listings, not a market valuation. Model range is PKR {aiPrediction.price_range_min.toLocaleString()} to PKR {aiPrediction.price_range_max.toLocaleString()}.
               </p>
             </>
           ) : (
-            <p className="text-xs text-[#8C8676]">AI Model is currently unavailable.</p>
+            <p className="text-xs text-[#736E60]">AI Model is currently unavailable.</p>
           )}
         </div>
       </div>
