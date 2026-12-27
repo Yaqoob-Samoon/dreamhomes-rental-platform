@@ -267,7 +267,7 @@ const EditProperty = () => {
                 <select id="edit-property_type" name="property_type" value={formData.property_type} onChange={handleChange} className={`${inputClass} cursor-pointer appearance-none bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2220%22%20height%3D%2220%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Cpath%20d%3D%22M5%207l5%205%205-5%22%20stroke%3D%22%2364748B%22%20stroke-width%3D%221.5%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[position:right_1rem_center]`}>
                   <option value="Apartment">Apartment</option>
                   <option value="House">House</option>
-                  <option value="Banglow">Banglow</option>
+                  <option value="Banglow">Bungalow</option>
                   <option value="Commercial">Commercial</option>
                   <option value="Room">Room</option>
                 </select>

@@ -2,11 +2,12 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
 import useLatestRequest from '../hooks/useLatestRequest';
-import { filterParams } from '../requests';
+import { filterParams, runLatestRead } from '../requests';
+import { EMPTY_PROPERTY_FILTERS } from '../propertyFilters';
 import LoadError from '../components/LoadError';
 import PropertyCard, { PropertyCardGrid, PropertyCardSkeletons } from '../components/PropertyCard';
 import PropertyPhoto from '../components/PropertyPhoto';
-import PropertyFilters, { EMPTY_PROPERTY_FILTERS } from '../components/PropertyFilters';
+import PropertyFilters from '../components/PropertyFilters';
 import EmptyProperties from '../components/EmptyProperties';
 import { ArrowRight, MapPin, ShieldCheck, FileCheck2, Users } from 'lucide-react';
 
@@ -35,33 +36,28 @@ const Home = () => {
 
   const [filters, setFilters] = useState(EMPTY_PROPERTY_FILTERS);
 
-  const readProperties = useCallback(async (searchFilters) => {
-    const request = latest.start();
-    try {
-      const response = await api.get('/properties/', { params: filterParams(searchFilters), signal: request.signal });
-      if (request.isCurrent()) setProperties(response.data);
-    } catch {
-      if (request.isCurrent()) {
+  const readProperties = useCallback(searchFilters => runLatestRead(latest,
+    signal => api.get('/properties/', { params: filterParams(searchFilters), signal }),
+    {
+      onSuccess: response => setProperties(response.data),
+      onError: () => {
         setProperties([]);
         setError('Unable to load properties. Please try again.');
-      }
-    } finally {
-      if (request.isCurrent()) setLoading(false);
+      },
+      onSettled: () => setLoading(false),
     }
-  }, [latest]);
+  ), [latest]);
 
-  const readFavorites = useCallback(async () => {
-    const request = favoriteRequests.start();
-    try {
-      const response = await api.get('/properties/me/favorites', { signal: request.signal });
-      if (request.isCurrent()) {
+  const readFavorites = useCallback(() => runLatestRead(favoriteRequests,
+    signal => api.get('/properties/me/favorites', { signal }),
+    {
+      onSuccess: response => {
         setFavoriteIds(response.data.map(p => p.id));
         setFavoritesReady(true);
-      }
-    } catch {
-      if (request.isCurrent()) setFavoritesError(true);
+      },
+      onError: () => setFavoritesError(true),
     }
-  }, [favoriteRequests]);
+  ), [favoriteRequests]);
 
   const fetchProperties = (searchFilters) => {
     setLoading(true);

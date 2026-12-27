@@ -1,9 +1,6 @@
 import { Search, SlidersHorizontal } from 'lucide-react';
 
-export const EMPTY_PROPERTY_FILTERS = Object.freeze({
-  city: '', property_type: '', bedrooms: '', min_rent: '', max_rent: '',
-});
-const propertyTypes = ['Apartment', 'House', 'Villa', 'Studio', 'Room', 'Commercial'];
+import { PROPERTY_TYPES, propertyTypeLabel } from '../propertyFilters';
 
 export default function PropertyFilters({ filters, onChange, onSubmit, onClear, compact = false }) {
   const change = event => onChange({ ...filters, [event.target.name]: event.target.value });
@@ -27,7 +24,7 @@ export default function PropertyFilters({ filters, onChange, onSubmit, onClear, 
           Property type
           <select name="property_type" className="dh-field" value={filters.property_type} onChange={change}>
             <option value="">All types</option>
-            {propertyTypes.map(type => <option key={type} value={type}>{type}</option>)}
+            {PROPERTY_TYPES.map(type => <option key={type} value={type}>{propertyTypeLabel(type)}</option>)}
           </select>
         </label>
         <label className="dh-field-label">

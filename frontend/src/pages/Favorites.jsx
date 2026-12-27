@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
+import { runLatestRead } from '../requests';
 import { Heart } from 'lucide-react';
 import PropertyCard, { PropertyCardGrid, PropertyCardSkeletons } from '../components/PropertyCard';
 import EmptyProperties from '../components/EmptyProperties';
@@ -15,17 +16,14 @@ export default function Favorites() {
   const pending = useRef(new Set());
   const latest = useLatestRequest();
 
-  const readFavorites = useCallback(async () => {
-    const request = latest.start();
-    try {
-      const { data } = await api.get('/properties/me/favorites', { signal: request.signal });
-      if (request.isCurrent()) setFavorites(data);
-    } catch {
-      if (request.isCurrent()) setError('Failed to load your saved properties.');
-    } finally {
-      if (request.isCurrent()) setLoading(false);
+  const readFavorites = useCallback(() => runLatestRead(latest,
+    signal => api.get('/properties/me/favorites', { signal }),
+    {
+      onSuccess: response => setFavorites(response.data),
+      onError: () => setError('Failed to load your saved properties.'),
+      onSettled: () => setLoading(false),
     }
-  }, [latest]);
+  ), [latest]);
 
   useEffect(() => { void readFavorites(); }, [readFavorites]);
 

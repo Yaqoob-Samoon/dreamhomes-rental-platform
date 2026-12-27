@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLatestRequest, filterParams, mergeChatMessages } from '../src/requests.js';
+import { createLatestRequest, filterParams, mergeChatMessages, runLatestRead } from '../src/requests.js';
 
 test('a clear-filter read supersedes an in-flight filtered read', () => {
   const manager = createLatestRequest();
@@ -42,4 +42,55 @@ test('chat history and live frames merge only for the current peer and viewer', 
   assert.deepEqual(merged.map(m => m.id), [1, 2, 3]);
   assert.equal(merged[0].is_read, true);
   assert.deepEqual(mergeChatMessages(merged, [message(4, 9, 1)], 1, 9).map(m => m.id), [4]);
+});
+
+test('latest read ignores late success, error and settling callbacks', async () => {
+  const manager = createLatestRequest();
+  const calls = [];
+  let finishOld;
+  const old = runLatestRead(manager,
+    () => new Promise(resolve => { finishOld = resolve; }),
+    { onSuccess: value => calls.push(value), onError: () => calls.push('old error'), onSettled: () => calls.push('old settled') }
+  );
+  await Promise.resolve();
+  const current = runLatestRead(manager,
+    () => Promise.resolve('current'),
+    { onSuccess: value => calls.push(value), onError: () => calls.push('current error'), onSettled: () => calls.push('current settled') }
+  );
+  finishOld('old');
+  await Promise.all([old, current]);
+  assert.deepEqual(calls, ['current', 'current settled']);
+});
+
+test('cancellation before or during an asynchronous read prevents stale updates', async () => {
+  const manager = createLatestRequest();
+  const calls = [];
+  const handlers = {
+    onSuccess: () => calls.push('success'),
+    onError: () => calls.push('error'),
+    onSettled: () => calls.push('settled'),
+  };
+  const beforeStart = runLatestRead(manager, () => { calls.push('started'); }, handlers);
+  manager.cancel();
+  await beforeStart;
+  let rejectRead;
+  const during = runLatestRead(manager, () => new Promise((_, reject) => { rejectRead = reject; }), handlers);
+  await Promise.resolve();
+  manager.cancel();
+  rejectRead(new Error('late error'));
+  await during;
+  assert.deepEqual(calls, []);
+});
+
+test('current synchronous transport failure is handled after the caller returns', async () => {
+  const manager = createLatestRequest();
+  const calls = [];
+  const pending = runLatestRead(manager, () => { throw new Error('offline'); }, {
+    onSuccess: () => calls.push('success'),
+    onError: error => calls.push(error.message),
+    onSettled: () => calls.push('settled'),
+  });
+  assert.deepEqual(calls, []);
+  await pending;
+  assert.deepEqual(calls, ['offline', 'settled']);
 });

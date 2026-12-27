@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../api';
+import { runLatestRead } from '../requests';
 import { Sparkles } from 'lucide-react';
 import PropertyCard, { PropertyCardGrid, PropertyCardSkeletons } from './PropertyCard';
 import LoadError from './LoadError';
@@ -11,17 +12,14 @@ export default function RecommendedProperties() {
   const [error, setError] = useState('');
   const latest = useLatestRequest();
 
-  const read = useCallback(async () => {
-    const request = latest.start();
-    try {
-      const { data } = await api.get('/properties/recommendations/me', { signal: request.signal });
-      if (request.isCurrent()) setRecommendations(data);
-    } catch {
-      if (request.isCurrent()) setError('Unable to load recommendations.');
-    } finally {
-      if (request.isCurrent()) setLoading(false);
+  const read = useCallback(() => runLatestRead(latest,
+    signal => api.get('/properties/recommendations/me', { signal }),
+    {
+      onSuccess: response => setRecommendations(response.data),
+      onError: () => setError('Unable to load recommendations.'),
+      onSettled: () => setLoading(false),
     }
-  }, [latest]);
+  ), [latest]);
 
   useEffect(() => { void read(); }, [read]);
   const retry = () => { setLoading(true); setError(''); void read(); };

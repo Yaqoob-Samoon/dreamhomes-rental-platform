@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../api';
+import { runLatestRead } from '../requests';
 import useLatestRequest from '../hooks/useLatestRequest';
 import LoadError from '../components/LoadError';
 import { Loader2, MessageSquare, ArrowLeft } from 'lucide-react';
@@ -13,17 +14,14 @@ const Messages = () => {
   const [error, setError] = useState('');
   const latest = useLatestRequest();
 
-  const readInbox = useCallback(async () => {
-    const request = latest.start();
-    try {
-      const res = await api.get('/chat/inbox', { signal: request.signal });
-      if (request.isCurrent()) setConversations(res.data);
-    } catch {
-      if (request.isCurrent()) setError('Unable to load your inbox.');
-    } finally {
-      if (request.isCurrent()) setLoading(false);
+  const readInbox = useCallback(() => runLatestRead(latest,
+    signal => api.get('/chat/inbox', { signal }),
+    {
+      onSuccess: response => setConversations(response.data),
+      onError: () => setError('Unable to load your inbox.'),
+      onSettled: () => setLoading(false),
     }
-  }, [latest]);
+  ), [latest]);
 
   const fetchInbox = () => {
     setLoading(true);

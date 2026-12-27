@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { MapPin, Bed, Bath, Maximize, Heart, Images, ArrowUpRight, Star } from 'lucide-react';
 import PropertyPhoto from './PropertyPhoto';
+import { propertyTypeLabel } from '../propertyFilters';
 
 const number = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
 const format = value => new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(value);
@@ -23,7 +24,7 @@ export default function PropertyCard({ property, saved = false, onFavorite, favo
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
           {property.property_type && (
             <span className="absolute left-3 top-3 rounded-lg bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-ink-900">
-              {property.property_type}
+              {propertyTypeLabel(property.property_type)}
             </span>
           )}
           {photos.length > 1 && (

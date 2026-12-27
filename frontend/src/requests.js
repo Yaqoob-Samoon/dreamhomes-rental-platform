@@ -19,6 +19,23 @@ export function createLatestRequest() {
   };
 }
 
+// Deliver results only after the external read completes. Starting a new read
+// or unmounting cancels the previous request and all of its state callbacks.
+export function runLatestRead(manager, load, { onSuccess, onError, onSettled }) {
+  const request = manager.start();
+  return Promise.resolve()
+    .then(() => request.isCurrent() ? load(request.signal) : undefined)
+    .then(result => {
+      if (request.isCurrent()) onSuccess(result);
+    })
+    .catch(error => {
+      if (request.isCurrent()) onError(error);
+    })
+    .finally(() => {
+      if (request.isCurrent()) onSettled?.();
+    });
+}
+
 export function filterParams(filters) {
   return Object.fromEntries(
     Object.entries(filters).filter(([, value]) => value !== '' && value != null)

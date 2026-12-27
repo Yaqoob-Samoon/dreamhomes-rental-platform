@@ -45,7 +45,7 @@ const AIChatbotWidget = () => {
         text: res.data.reply,
         properties: res.data.properties || []
       }]);
-    } catch (error) {
+    } catch {
       setMessages(prev => [...prev, { 
         id: Date.now() + 1, 
         sender: 'bot', 
@@ -61,7 +61,7 @@ const AIChatbotWidget = () => {
       
       {/* CHAT WINDOW */}
       {isOpen && (
-        <div className="bg-white w-[calc(100vw-2rem)] max-w-[400px] h-[550px] max-h-[70dvh] rounded-3xl shadow-2xl border border-[#dce2d9] mb-4 flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 fade-in duration-300">
+        <div className="bg-white w-[calc(100vw_-_2rem)] max-w-[400px] h-[550px] max-h-[70dvh] rounded-3xl shadow-2xl border border-[#dce2d9] mb-4 flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 fade-in duration-300">
           
           {/* Header */}
           <div className="bg-[#1c2c22] text-white p-4 flex items-center justify-between shadow-md z-10">
@@ -75,7 +75,7 @@ const AIChatbotWidget = () => {
                 <p className="text-xs text-ink-300">Rental search</p>
               </div>
             </div>
-            <button onClick={() => setIsOpen(false)} className="text-ink-300 hover:text-white transition-colors bg-white/10 p-1.5 rounded-full">
+            <button type="button" aria-label="Close AI assistant" onClick={() => setIsOpen(false)} className="text-ink-300 hover:text-white transition-colors bg-white/10 p-1.5 rounded-full">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -138,6 +138,7 @@ const AIChatbotWidget = () => {
           <form onSubmit={handleSendMessage} className="p-3 bg-white border-t border-[#dce2d9] flex items-center gap-2">
             <input
               type="text"
+              aria-label="Message the AI assistant"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Type your message..."
@@ -145,7 +146,7 @@ const AIChatbotWidget = () => {
               disabled={isLoading}
             />
             <button 
-              type="submit" 
+              type="submit" aria-label="Send message"
               disabled={isLoading || !inputText.trim()}
               className="bg-[#1c2c22] text-white p-2.5 rounded-full hover:bg-[#2c6545] transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
             >
@@ -159,7 +160,7 @@ const AIChatbotWidget = () => {
       {/* FLOATING BUTTON */}
       {!isOpen && (
         <button
-          onClick={() => setIsOpen(true)}
+          type="button" aria-label="Open AI assistant" onClick={() => setIsOpen(true)}
           className="bg-[#1c2c22] text-white p-4 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.15)] hover:bg-[#2c6545] hover:scale-105 transition-all duration-300 flex items-center justify-center group relative"
         >
           <MessageSquare className="w-6 h-6" />

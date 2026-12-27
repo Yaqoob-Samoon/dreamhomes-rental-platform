@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Sparkles, Calculator, Building, MapPin, Loader2, ArrowRight } from 'lucide-react';
+import { Sparkles, Calculator, MapPin, Loader2, ArrowRight } from 'lucide-react';
 import api from '../api';
 
 const AIPredictor = () => {
@@ -43,7 +43,7 @@ const AIPredictor = () => {
       
       const res = await api.post('/properties/predict-rent', payload);
       setResult(res.data);
-    } catch (err) {
+    } catch {
       setError('Failed to fetch AI prediction. Please try again.');
     } finally {
       setLoading(false);

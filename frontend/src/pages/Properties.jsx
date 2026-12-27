@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../api';
 import useLatestRequest from '../hooks/useLatestRequest';
-import { filterParams } from '../requests';
+import { filterParams, runLatestRead } from '../requests';
+import { EMPTY_PROPERTY_FILTERS } from '../propertyFilters';
 import LoadError from '../components/LoadError';
 import PropertyCard, { PropertyCardGrid, PropertyCardSkeletons } from '../components/PropertyCard';
-import PropertyFilters, { EMPTY_PROPERTY_FILTERS } from '../components/PropertyFilters';
+import PropertyFilters from '../components/PropertyFilters';
 import EmptyProperties from '../components/EmptyProperties';
 
 const Properties = () => {
@@ -16,20 +17,17 @@ const Properties = () => {
   const [appliedFilters, setAppliedFilters] = useState(EMPTY_PROPERTY_FILTERS);
   const latest = useLatestRequest();
 
-  const readProperties = useCallback(async (searchFilters) => {
-    const request = latest.start();
-    try {
-      const response = await api.get('/properties/', { params: filterParams(searchFilters), signal: request.signal });
-      if (request.isCurrent()) setProperties(response.data);
-    } catch {
-      if (request.isCurrent()) {
+  const readProperties = useCallback(searchFilters => runLatestRead(latest,
+    signal => api.get('/properties/', { params: filterParams(searchFilters), signal }),
+    {
+      onSuccess: response => setProperties(response.data),
+      onError: () => {
         setProperties([]);
         setError('Unable to load properties. Please try again.');
-      }
-    } finally {
-      if (request.isCurrent()) setLoading(false);
+      },
+      onSettled: () => setLoading(false),
     }
-  }, [latest]);
+  ), [latest]);
 
   const fetchProperties = (searchFilters) => {
     setLoading(true);

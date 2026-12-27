@@ -1,22 +1,24 @@
+import { lazy } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
 import Home from './pages/Home';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import CreateProperty from './pages/CreateProperty';
-import PropertyDetails from './pages/PropertyDetails';
 import ProtectedRoute from './components/ProtectedRoute';
-import Dashboard from './pages/Dashboard';
-import EditProperty from './pages/EditProperty';
-import Favorites from './pages/Favorites';
-import AdminDashboard from './pages/AdminDashboard';
-import Messages from './pages/Messages';
-import Properties from './pages/Properties';
-import VerifyEmail from './pages/VerifyEmail';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import VerifyOTP from './pages/VerifyOTP';
 import AIChatbotWidget from './components/AIChatbotWidget';
+
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const CreateProperty = lazy(() => import('./pages/CreateProperty'));
+const PropertyDetails = lazy(() => import('./pages/PropertyDetails'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const EditProperty = lazy(() => import('./pages/EditProperty'));
+const Favorites = lazy(() => import('./pages/Favorites'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const Messages = lazy(() => import('./pages/Messages'));
+const Properties = lazy(() => import('./pages/Properties'));
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const VerifyOTP = lazy(() => import('./pages/VerifyOTP'));
 
 function App() {
   return (

@@ -147,7 +147,7 @@ const CreateProperty = () => {
                     <select id="create-property_type" name="property_type" value={formData.property_type} onChange={handleChange} className={`${inputClass} cursor-pointer`}>
                       <option value="Apartment">Apartment</option>
                       <option value="House">House</option>
-                      <option value="Banglow">Banglow</option>
+                      <option value="Banglow">Bungalow</option>
                       <option value="Commercial">Commercial</option>
                       <option value="Room">Room</option>
                     </select>

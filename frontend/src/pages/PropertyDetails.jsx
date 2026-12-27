@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../api';
+import { runLatestRead } from '../requests';
+import { propertyTypeLabel } from '../propertyFilters';
 import useLatestRequest from '../hooks/useLatestRequest';
 import PropertyPhoto from '../components/PropertyPhoto';
 import LoadError from '../components/LoadError';
@@ -59,50 +61,45 @@ const PropertyDetailsContent = () => {
     }
   }
 
-  const readProperty = useCallback(async () => {
-    const request = propertyRequest.start();
-    try {
-      const response = await api.get(`/properties/${id}`, { signal: request.signal });
-      if (request.isCurrent()) setProperty(response.data);
-    } catch (err) {
-      if (request.isCurrent()) setError(err.response?.status === 404
+  const readProperty = useCallback(() => runLatestRead(propertyRequest,
+    signal => api.get(`/properties/${id}`, { signal }),
+    {
+      onSuccess: response => setProperty(response.data),
+      onError: err => setError(err?.response?.status === 404
         ? 'This property is no longer available.'
-        : 'Failed to load property details.');
-    } finally {
-      if (request.isCurrent()) setLoading(false);
+        : 'Failed to load property details.'),
+      onSettled: () => setLoading(false),
     }
-  }, [id, propertyRequest]);
+  ), [id, propertyRequest]);
 
-  const readReviews = useCallback(async () => {
-    const request = reviewsRequest.start();
-    try {
-      const response = await api.get(`/properties/${id}/reviews`, { signal: request.signal });
-      if (request.isCurrent()) setReviews(response.data);
-    } catch {
-      if (request.isCurrent()) {
+  const readReviews = useCallback(() => runLatestRead(reviewsRequest,
+    signal => api.get(`/properties/${id}/reviews`, { signal }),
+    {
+      onSuccess: response => setReviews(response.data),
+      onError: () => {
         setReviews([]);
         setReviewsError(true);
-      }
-    } finally {
-      if (request.isCurrent()) setReviewsLoading(false);
+      },
+      onSettled: () => setReviewsLoading(false),
     }
-  }, [id, reviewsRequest]);
+  ), [id, reviewsRequest]);
 
-  const readTenantState = useCallback(async () => {
+  const readTenantState = useCallback(() => {
     if (!isTenant) return;
-    const request = tenantRequest.start();
-    try {
-      const [favResponse, apps] = await Promise.all([
-        api.get('/properties/me/favorites', { signal: request.signal }),
-        api.get('/applications/me', { signal: request.signal }),
-      ]);
-      if (!request.isCurrent()) return;
-      setPending(apps.data.some(a => a.property_id === Number(id) && a.status === 'PENDING'));
-      setIsFavorite(favResponse.data.some(p => p.id === Number(id)));
-      setTenantState('ready');
-    } catch {
-      if (request.isCurrent()) setTenantState('error');
-    }
+    return runLatestRead(tenantRequest,
+      signal => Promise.all([
+        api.get('/properties/me/favorites', { signal }),
+        api.get('/applications/me', { signal }),
+      ]),
+      {
+        onSuccess: ([favResponse, apps]) => {
+          setPending(apps.data.some(a => a.property_id === Number(id) && a.status === 'PENDING'));
+          setIsFavorite(favResponse.data.some(p => p.id === Number(id)));
+          setTenantState('ready');
+        },
+        onError: () => setTenantState('error'),
+      }
+    );
   }, [id, isTenant, tenantRequest]);
 
   const fetchPropertyData = () => {
@@ -281,7 +278,7 @@ const PropertyDetailsContent = () => {
           <div className="pb-8 border-b border-ink-200">
             <div className="flex flex-wrap items-center gap-3 mb-4">
               <span className="bg-ink-100 text-ink-800 px-3 py-1 rounded-full text-sm font-medium">
-                {property.property_type}
+                {propertyTypeLabel(property.property_type)}
               </span>
               {/* ✅ NAYA LOGIC: 'PUBLISHED' check */}
               <span className={`px-3 py-1 rounded-full text-sm font-medium ${property.status === 'PUBLISHED' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
