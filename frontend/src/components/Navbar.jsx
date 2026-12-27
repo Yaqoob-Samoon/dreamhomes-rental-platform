@@ -134,215 +134,126 @@ const Navbar = () => {
     navigate(notificationPath(notif, role));
   };
 
-  const isActive = (path) => location.pathname === path;
-  const navLinkClass = (path) =>
-    `flex items-center gap-2 font-medium text-sm transition-colors duration-200 ${
-      isActive(path) ? "text-[#1B1B18] font-semibold" : "text-[#736E60] hover:text-[#1B1B18]"
-    }`;
+  const navItems = [
+    { path: '/properties', label: 'Explore', icon: Search },
+    ...(token ? [
+      role === 'ADMIN' ? { path: '/admin', label: 'Admin', icon: ShieldAlert }
+        : { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { path: '/favorites', label: 'Saved', icon: Heart },
+      { path: '/chat', label: 'Messages', icon: MessageSquare },
+    ] : []),
+  ];
+  const closeMenus = () => { setIsOpen(false); setShowNotifDropdown(false); };
+
+  useEffect(() => {
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') { setIsOpen(false); setShowNotifDropdown(false); }
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, []);
+
+  const navClass = path => `flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold transition-colors ${location.pathname === path
+    ? 'bg-brand-50 text-brand-800' : 'text-ink-600 hover:bg-ink-50 hover:text-brand-800'}`;
 
   return (
-    <nav className="bg-white/80 backdrop-blur-md border-b border-[#E7E2D9]/80 sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-18 items-center h-16">
-          
-          {/* Logo */}
-          <div className="flex items-center">
-            <Link to="/" className="flex items-center gap-2.5 group">
-              <div className="w-9 h-9 bg-[#1B1B18] rounded-xl flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
-                <Home className="w-4 h-4 text-white" strokeWidth={2} />
-              </div>
-              <span className="font-bold text-lg text-[#1B1B18] tracking-tight font-sans">
-                DreamHomes
-              </span>
+    <nav aria-label="Main navigation" className="sticky top-0 z-50 border-b border-ink-200 bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex h-[72px] max-w-[1440px] items-center gap-2 px-4 sm:px-6 lg:px-10">
+        <Link to="/" onClick={closeMenus} className="flex shrink-0 items-center gap-2.5">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-900 text-white">
+            <Home className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+          </span>
+          <span className="text-xl font-bold tracking-[-.045em] text-brand-950">Dream<span className="text-brand-700">Homes</span></span>
+        </Link>
+
+        <div className="ml-auto hidden items-center gap-1 lg:flex">
+          {navItems.map(({ path, label, icon: Icon }) => (
+            <Link key={path} to={path} onClick={closeMenus} aria-current={location.pathname === path ? 'page' : undefined} className={navClass(path)}>
+              <Icon aria-hidden="true" className="h-4 w-4" /> {label}
             </Link>
-          </div>
+          ))}
+          {token ? (
+            <button type="button" onClick={handleLogout} className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-ink-600 hover:bg-red-50 hover:text-red-700">
+              <LogOut aria-hidden="true" className="h-4 w-4" /> Logout
+            </button>
+          ) : (
+            <>
+              <Link to="/login" className={navClass('/login')}>Log in</Link>
+              <Link to="/register" className="dh-primary ml-2">Sign up</Link>
+            </>
+          )}
+        </div>
 
-          {/* Desktop Navigation */}
-          <div className="hidden lg:flex items-center space-x-5 ml-auto mr-4">
-            <Link to="/properties" className={navLinkClass("/properties")}>
-              <Search className="w-4 h-4" /> Explore
-            </Link>
-
-            {token ? (
-              <>
-                {/* ✅ Conditional Admin Link */}
-                {role === 'ADMIN' ? (
-                  <Link to="/admin" className={navLinkClass("/admin")}>
-                    <ShieldAlert className="w-4 h-4 text-amber-600" /> Admin
-                  </Link>
-                ) : (
-                  <Link to="/dashboard" className={navLinkClass("/dashboard")}>
-                    <LayoutDashboard className="w-4 h-4" /> Dashboard
-                  </Link>
-                )}
-                
-                <Link to="/favorites" className={navLinkClass("/favorites")}>
-                  <Heart className="w-4 h-4" /> Saved
-                </Link>
-                
-                <Link to="/chat" className={navLinkClass("/chat")}>
-                  <MessageSquare className="w-4 h-4" /> Messages
-                </Link>
-
-                <button
-                  onClick={handleLogout}
-                  className="flex items-center gap-2 text-[#736E60] hover:text-red-600 font-medium text-sm transition-colors ml-2"
-                >
-                  <LogOut className="w-4 h-4" /> Logout
-                </button>
-              </>
-            ) : (
-              <div className="flex items-center gap-4">
-                <Link to="/login" className="text-[#1B1B18] font-medium text-sm hover:text-[#736E60] transition-colors">
-                  Login
-                </Link>
-                <Link to="/register" className="bg-[#1B1B18] text-white px-5 py-2.5 rounded-xl font-medium text-sm hover:bg-[#3F6652] transition-all shadow-sm">
-                  Sign Up
-                </Link>
-              </div>
-            )}
-          </div>
-
-          {token && (
-          <div className="relative ml-auto lg:ml-0" ref={notifRef}>
-            <button
-              aria-expanded={showNotifDropdown}
+        {token && (
+          <div className="relative ml-auto lg:ml-1" ref={notifRef}>
+            <button type="button" aria-expanded={showNotifDropdown}
+              aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
               onClick={() => {
                 if (!showNotifDropdown) syncInbox.current?.();
                 setShowNotifDropdown(!showNotifDropdown);
                 setIsOpen(false);
               }}
-              className="p-2 text-[#736E60] hover:text-[#1B1B18] hover:bg-[#FAF8F4] rounded-full transition-colors relative"
-              aria-label="Notifications"
-            >
-              <Bell className="w-5 h-5" strokeWidth={1.75} />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1.5 flex h-2.5 w-2.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                </span>
-              )}
+              className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-ink-200 text-ink-700 hover:bg-brand-50">
+              <Bell className="h-5 w-5" aria-hidden="true" />
+              {unreadCount > 0 && <span className="absolute -right-1 -top-1 flex min-h-5 min-w-5 items-center justify-center rounded-full bg-brand-700 px-1 text-[10px] font-bold text-white">{unreadCount > 99 ? '99+' : unreadCount}</span>}
             </button>
 
-            {/* Dropdown Menu */}
             {showNotifDropdown && (
-              <div className="absolute -right-10 lg:right-0 mt-3 w-80 max-w-[92vw] bg-white rounded-2xl shadow-[0_10px_40px_rgb(0,0,0,0.08)] border border-[#E7E2D9] overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                <div className="px-4 py-3.5 border-b border-[#E7E2D9]/60 bg-[#FAF8F4] flex justify-between items-center">
-                  <h3 className="font-semibold text-[#1B1B18] text-sm">
-                    Notifications
-                  </h3>
-                  {unreadCount > 0 && (
-                    <span className="bg-[#1B1B18] text-white text-[10px] px-2 py-0.5 rounded-full font-bold">
-                      {unreadCount} New
-                    </span>
-                  )}
+              <div className="fixed inset-x-4 top-[80px] overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-popover lg:absolute lg:inset-x-auto lg:right-0 lg:top-full lg:mt-2 lg:w-[360px]">
+                <div className="flex items-center justify-between gap-3 border-b border-ink-200 bg-ink-50 px-4 py-3">
+                  <h2 className="text-sm font-semibold text-ink-900">Notifications</h2>
+                  <button type="button" className="rounded-lg p-2 text-ink-600 hover:bg-ink-100" onClick={() => setShowNotifDropdown(false)} aria-label="Close notifications">
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-
-                <div className="max-h-[350px] overflow-y-auto">
-                  {inboxError && <p role="alert" className="p-3">{inboxError}</p>}
-                  {syncing ? <p className="p-3">Loading notifications…</p> : notifications.length === 0 && !inboxError ? (
-                    <div className="px-4 py-8 text-center text-[#8C8676] text-sm flex flex-col items-center">
-                      <CheckCircle2 className="w-8 h-8 text-[#E7E2D9] mb-2" />
-                      You are all caught up!
-                    </div>
-                  ) : (
-                    notifications.map((notif) => (
-                      <button
-                        key={notif.id}
-                        onClick={() => handleNotificationClick(notif)}
-                        className={`w-full text-left px-4 py-3.5 border-b border-[#E7E2D9]/40 cursor-pointer transition-colors flex gap-3 ${!notif.is_read ? "bg-[#FAF8F4] hover:bg-[#F3EFE6]" : "hover:bg-slate-50"}`}
-                      >
-                        <div
-                          className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${!notif.is_read ? "bg-[#3F6652]" : "bg-transparent"}`}
-                        ></div>
-                        <div>
-                          <p
-                            className={`text-sm leading-snug ${!notif.is_read ? "font-semibold text-[#1B1B18]" : "text-[#736E60]"}`}
-                          >
-                            {notif.message}
-                          </p>
-                          <p className="text-[11px] text-[#8C8676] mt-1">
-                            {new Date(
-                              notif.created_at,
-                            ).toLocaleDateString()}{" "}
-                            at{" "}
-                            {new Date(
-                              notif.created_at,
-                            ).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </p>
-                        </div>
+                <div className="max-h-[60vh] overflow-y-auto">
+                  {inboxError && <p role="alert" className="p-3 text-sm text-red-700">{inboxError}</p>}
+                  {syncing ? <p role="status" className="p-4 text-sm text-ink-600">Loading notifications…</p> :
+                    notifications.length === 0 && !inboxError ? (
+                      <div className="flex flex-col items-center gap-2 p-7 text-sm text-ink-600">
+                        <CheckCircle2 className="h-7 w-7 text-brand-600" /> You are all caught up!
+                      </div>
+                    ) : notifications.map(notif => (
+                      <button type="button" key={notif.id} onClick={() => handleNotificationClick(notif)}
+                        className={`flex w-full gap-3 border-b border-ink-100 px-4 py-3.5 text-left hover:bg-brand-50 ${!notif.is_read ? 'bg-brand-50/60' : 'bg-white'}`}>
+                        <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${!notif.is_read ? 'bg-brand-700' : 'bg-transparent'}`} />
+                        <span className="min-w-0">
+                          <span className={`block text-sm leading-relaxed ${!notif.is_read ? 'font-semibold text-ink-900' : 'text-ink-600'}`}>{notif.message}</span>
+                          <span className="mt-1 block text-xs text-ink-500">{new Date(notif.created_at).toLocaleDateString()} · {new Date(notif.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        </span>
                       </button>
-                    ))
-                  )}
+                    ))}
                 </div>
               </div>
             )}
           </div>
-          )}
+        )}
 
-          {/* Mobile menu button */}
-          <div className="lg:hidden flex items-center">
-            <button
-              onClick={() => setIsOpen(!isOpen)}
-              className="text-[#1B1B18] p-2"
-              aria-label="Toggle menu" aria-expanded={isOpen}
-            >
-              {isOpen ? (
-                <X className="w-6 h-6" />
-              ) : (
-                <Menu className="w-6 h-6" />
-              )}
-            </button>
-          </div>
-        </div>
+        <button type="button"
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-ink-200 text-brand-900 lg:hidden ${token ? '' : 'ml-auto'}`}
+          onClick={() => { setIsOpen(!isOpen); setShowNotifDropdown(false); }}
+          aria-expanded={isOpen} aria-label="Toggle menu" aria-controls="mobile-navigation">
+          {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+        </button>
       </div>
-
-      {/* Mobile Menu */}
       {isOpen && (
-        <div className="lg:hidden bg-white border-t border-[#E7E2D9] px-4 pt-3 pb-6 space-y-2 shadow-xl absolute w-full">
-          <Link to="/properties" className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
-            Explore
-          </Link>
-          {token ? (
-            <>
-              {/* ✅ Conditional Admin Link Mobile */}
-              {role === 'ADMIN' && (
-                <Link to="/admin" className="block px-3 py-2.5 rounded-xl text-base font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4" /> Admin Panel
-                </Link>
-              )}
-              {role !== 'ADMIN' && <Link to="/dashboard" className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
-                Dashboard
-              </Link>}
-              <Link to="/favorites" className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
-                <div className="flex items-center gap-2">
-                  <Heart className="w-4 h-4 text-red-500" strokeWidth={2} />
-                  <span>Saved Properties</span>
-                </div>
-              </Link>
-              <Link to="/chat" className="block px-3 py-2.5 rounded-xl text-base font-medium text-[#1B1B18] hover:bg-[#FAF8F4]">
-                Messages
-              </Link>
-              <button
-                onClick={handleLogout}
-                className="block w-full text-left px-3 py-2.5 rounded-xl text-base font-medium text-red-600 hover:bg-red-50"
-              >
-                Logout
+        <div id="mobile-navigation" className="absolute inset-x-0 top-full max-h-[75vh] overflow-auto border-b border-ink-200 bg-white px-4 pb-5 pt-3 shadow-popover lg:hidden">
+          <div className="space-y-1">
+            {navItems.map(({ path, label, icon: Icon }) => <Link key={path} to={path} onClick={closeMenus}
+              aria-current={location.pathname === path ? 'page' : undefined} className={navClass(path)}>
+              <Icon className="h-4 w-4" aria-hidden="true" /> {label === 'Saved' ? 'Saved Properties' : label}
+            </Link>)}
+            {token ? (
+              <button type="button" onClick={handleLogout} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-red-700 hover:bg-red-50">
+                <LogOut className="h-4 w-4" /> Logout
               </button>
-            </>
-          ) : (
-            <div className="pt-2 flex flex-col gap-2">
-              <Link to="/login" className="block text-center px-3 py-3 rounded-xl text-base font-medium text-[#1B1B18] bg-[#FAF8F4]">
-                Login
-              </Link>
-              <Link to="/register" className="block text-center px-3 py-3 rounded-xl text-base font-medium text-white bg-[#1B1B18]">
-                Sign Up
-              </Link>
-            </div>
-          )}
+            ) : (
+              <div className="grid grid-cols-2 gap-2 pt-3">
+                <Link to="/login" onClick={closeMenus} className="dh-secondary">Log in</Link>
+                <Link to="/register" onClick={closeMenus} className="dh-primary">Sign up</Link>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </nav>

@@ -2,11 +2,12 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../api';
 import useLatestRequest from '../hooks/useLatestRequest';
+import PropertyPhoto from '../components/PropertyPhoto';
 import LoadError from '../components/LoadError';
 import ModalDialog from '../components/ModalDialog';
 import {
   MapPin, Bed, Bath, ArrowLeft, CheckCircle,
-  XCircle, Heart, Building2, Share2,
+  XCircle, Heart, Share2,
   Grid, Star, Maximize
 } from 'lucide-react';
 import { jwtDecode } from 'jwt-decode';
@@ -194,22 +195,22 @@ const PropertyDetailsContent = () => {
   if (!property) return null;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-28 lg:pb-24 pt-8 font-sans text-slate-900 bg-white">
+    <div className="pb-16 pt-2 font-sans text-ink-900">
 
       {/* Top Bar */}
       <div className="flex items-center justify-between mb-6">
-        <Link to="/properties" className="inline-flex items-center text-slate-500 hover:text-slate-900 font-medium text-sm transition-colors">
+        <Link to="/properties" className="inline-flex items-center text-ink-500 hover:text-ink-900 font-medium text-sm transition-colors">
           <ArrowLeft className="w-4 h-4 mr-2" /> Back to explore
         </Link>
         <div className="flex items-center gap-4">
-          <button type="button" onClick={handleShare} className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors">
+          <button type="button" onClick={handleShare} className="flex items-center gap-2 text-sm font-medium text-ink-600 hover:text-ink-900 transition-colors">
             <Share2 className="w-4 h-4" /> Share
           </button>
           <button
             onClick={handleToggleFavorite}
             disabled={favoriteBusy || (isTenant && tenantState !== 'ready')}
             aria-pressed={isFavorite}
-            className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+            className="flex items-center gap-2 text-sm font-medium text-ink-600 hover:text-ink-900 transition-colors"
           >
             <Heart className={`w-4 h-4 transition-colors ${isFavorite ? 'text-red-500 fill-red-500' : ''}`} />
             {isFavorite ? 'Saved' : 'Save'}
@@ -217,38 +218,43 @@ const PropertyDetailsContent = () => {
         </div>
       </div>
 
-      {shareStatus && <p role="status" className="mb-3 text-sm text-slate-600">{shareStatus}</p>}
+      {shareStatus && <p role="status" className="mb-3 text-sm text-ink-600">{shareStatus}</p>}
       {isTenant && tenantState === 'error' && <LoadError message="Your account-specific listing actions could not be loaded." onRetry={fetchTenantState} />}
 
-      <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 mb-6 leading-tight">
+      <h1 className="dh-page-title mb-2">
         {property.title}
       </h1>
 
+      <p className="mb-6 flex items-center gap-1.5 text-sm font-medium text-ink-600">
+        <MapPin className="h-4 w-4 shrink-0 text-brand-700" aria-hidden="true" />
+        {[property.location, property.city].filter(Boolean).join(', ')}
+      </p>
+
       {/* Gallery */}
-      <div className="relative w-full h-[400px] sm:h-[500px] rounded-2xl overflow-hidden mb-12 bg-slate-100 group">
+      <div className="relative w-full h-[260px] sm:h-[400px] lg:h-[480px] rounded-2xl overflow-hidden mb-8 bg-ink-100 group">
         {property.images && property.images.length > 0 ? (
           <div className="flex h-full gap-2">
             <button
               type="button"
-              className={`h-full cursor-pointer relative overflow-hidden ${property.images.length >= 3 ? 'w-full md:w-1/2' : 'w-full'}`}
+              className={`h-full cursor-pointer relative overflow-hidden ${property.images.length >= 2 ? 'w-full md:w-1/2' : 'w-full'}`}
               onClick={() => { setCurrentImageIndex(0); setShowGallery(true); }}
               aria-label="Open photo gallery"
             >
-              <img src={property.images[0].image_url} alt="Main view" className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500" />
+              <PropertyPhoto eager src={property.images[0].image_url} alt={property.title} className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500" />
               <div className="absolute inset-0 bg-black/0 hover:bg-black/10 transition-colors duration-300" />
             </button>
 
-            {property.images.length >= 3 && (
-              <div className="hidden md:grid w-1/2 h-full grid-cols-2 grid-rows-2 gap-2">
+            {property.images.length >= 2 && (
+              <div className={`hidden md:grid w-1/2 h-full gap-2 ${property.images.length === 2 ? "grid-cols-1 grid-rows-1" : property.images.length === 3 ? "grid-cols-1 grid-rows-2" : "grid-cols-2 grid-rows-2"}`}>
                 {property.images.slice(1, 5).map((img, index) => (
                   <button
                     type="button"
                     key={img.image_url + index}
-                    className="h-full cursor-pointer relative overflow-hidden"
+                    className={`h-full min-h-0 cursor-pointer relative overflow-hidden ${property.images.length === 4 && index === 0 ? "col-span-2" : ""}`}
                     onClick={() => { setCurrentImageIndex(index + 1); setShowGallery(true); }}
                     aria-label={`Open photo gallery, image ${index + 2}`}
                   >
-                    <img src={img.image_url} alt={`View ${index + 2}`} className="w-full h-full object-cover hover:scale-[1.05] transition-transform duration-500" />
+                    <PropertyPhoto eager src={img.image_url} alt={`View ${index + 2}`} className="w-full h-full object-cover hover:scale-[1.05] transition-transform duration-500" />
                     <div className="absolute inset-0 bg-black/0 hover:bg-black/10 transition-colors duration-300" />
                   </button>
                 ))}
@@ -257,27 +263,24 @@ const PropertyDetailsContent = () => {
 
             <button
               onClick={() => { setCurrentImageIndex(0); setShowGallery(true); }}
-              className="absolute bottom-5 right-5 bg-white px-4 py-2 rounded-xl font-medium text-slate-900 shadow-sm border border-slate-200 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900 transition-colors flex items-center gap-2 text-sm z-10"
+              className="absolute bottom-5 right-5 bg-white px-4 py-2 rounded-xl font-medium text-ink-900 shadow-sm border border-ink-200 hover:bg-ink-50 focus:outline-none focus:ring-2 focus:ring-ink-900 transition-colors flex items-center gap-2 text-sm z-10"
             >
               <Grid className="w-4 h-4" /> Show all photos
             </button>
           </div>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center">
-            <Building2 className="w-12 h-12 text-slate-300 mb-4" strokeWidth={1.5} />
-            <span className="text-slate-400 font-medium">No photos provided</span>
-          </div>
+          <PropertyPhoto alt={property.title} className="h-full w-full" />
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 lg:gap-16">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
 
         {/* LEFT COLUMN: DETAILS */}
-        <div className="lg:col-span-2">
+        <div className="min-w-0 order-2 lg:order-1 lg:col-span-2">
 
-          <div className="pb-8 border-b border-slate-200">
+          <div className="pb-8 border-b border-ink-200">
             <div className="flex flex-wrap items-center gap-3 mb-4">
-              <span className="bg-slate-100 text-slate-800 px-3 py-1 rounded-full text-sm font-medium">
+              <span className="bg-ink-100 text-ink-800 px-3 py-1 rounded-full text-sm font-medium">
                 {property.property_type}
               </span>
               {/* ✅ NAYA LOGIC: 'PUBLISHED' check */}
@@ -285,49 +288,46 @@ const PropertyDetailsContent = () => {
                 {property.status === 'PUBLISHED' ? 'Available for Rent' : 'Currently Rented'}
               </span>
               {reviews.length > 0 && (
-                <span className="flex items-center gap-1 text-sm font-medium text-slate-700 ml-2">
-                  <Star className="w-4 h-4 fill-slate-900 text-slate-900" /> {averageRating} &middot; <span className="underline">{reviews.length} reviews</span>
+                <span className="flex items-center gap-1 text-sm font-medium text-ink-700 ml-2">
+                  <Star className="w-4 h-4 fill-ink-900 text-ink-900" /> {averageRating} &middot; <span className="underline">{reviews.length} reviews</span>
                 </span>
               )}
             </div>
-            <div className="text-slate-600 text-lg flex items-center gap-1.5 font-medium">
-              <MapPin className="w-5 h-5 text-slate-400" />
-              {property.location}, {property.city}
+
+          </div>
+
+          <div className="py-8 border-b border-ink-200 flex flex-wrap gap-8 sm:gap-12">
+            <div className="flex items-center gap-3">
+              <Bed className="w-6 h-6 text-ink-400" strokeWidth={1.5} />
+              <p className="font-semibold text-ink-900">{property.bedrooms} bedrooms</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Bath className="w-6 h-6 text-ink-400" strokeWidth={1.5} />
+              <p className="font-semibold text-ink-900">{property.bathrooms} bathrooms</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Maximize className="w-6 h-6 text-ink-400" strokeWidth={1.5} />
+              <p className="font-semibold text-ink-900">{property.area} sqft</p>
             </div>
           </div>
 
-          <div className="py-8 border-b border-slate-200 flex flex-wrap gap-8 sm:gap-12">
-            <div className="flex items-center gap-3">
-              <Bed className="w-6 h-6 text-slate-400" strokeWidth={1.5} />
-              <p className="font-semibold text-slate-900">{property.bedrooms} bedrooms</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <Bath className="w-6 h-6 text-slate-400" strokeWidth={1.5} />
-              <p className="font-semibold text-slate-900">{property.bathrooms} bathrooms</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <Maximize className="w-6 h-6 text-slate-400" strokeWidth={1.5} />
-              <p className="font-semibold text-slate-900">{property.area} sqft</p>
-            </div>
-          </div>
-
-          <div className="py-8 border-b border-slate-200">
-            <h2 className="text-xl font-semibold text-slate-900 mb-4">About this space</h2>
-            <p className="text-slate-600 leading-relaxed text-[15px] whitespace-pre-line">
+          <div className="py-8 border-b border-ink-200">
+            <h2 className="text-xl font-semibold text-ink-900 mb-4">About this space</h2>
+            <p className="text-ink-600 leading-relaxed text-[15px] whitespace-pre-line">
               {property.description}
             </p>
           </div>
 
-          <div className="py-8 border-b border-slate-200">
-            <h2 className="text-xl font-semibold text-slate-900 mb-6">What this place offers</h2>
+          <div className="py-8 border-b border-ink-200">
+            <h2 className="text-xl font-semibold text-ink-900 mb-6">What this place offers</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-8">
-              <div className="flex items-center gap-4 text-slate-700">
-                {property.parking ? <CheckCircle className="w-6 h-6 text-slate-900" strokeWidth={1.5} /> : <XCircle className="w-6 h-6 text-slate-300" strokeWidth={1.5} />}
-                <span className={!property.parking ? "text-slate-400 line-through decoration-slate-300" : ""}>Dedicated Parking</span>
+              <div className="flex items-center gap-4 text-ink-700">
+                {property.parking ? <CheckCircle className="w-6 h-6 text-ink-900" strokeWidth={1.5} /> : <XCircle className="w-6 h-6 text-ink-300" strokeWidth={1.5} />}
+                <span className={!property.parking ? "text-ink-400 line-through decoration-ink-300" : ""}>Dedicated Parking</span>
               </div>
-              <div className="flex items-center gap-4 text-slate-700">
-                {property.furnished ? <CheckCircle className="w-6 h-6 text-slate-900" strokeWidth={1.5} /> : <XCircle className="w-6 h-6 text-slate-300" strokeWidth={1.5} />}
-                <span className={!property.furnished ? "text-slate-400 line-through decoration-slate-300" : ""}>Fully Furnished</span>
+              <div className="flex items-center gap-4 text-ink-700">
+                {property.furnished ? <CheckCircle className="w-6 h-6 text-ink-900" strokeWidth={1.5} /> : <XCircle className="w-6 h-6 text-ink-300" strokeWidth={1.5} />}
+                <span className={!property.furnished ? "text-ink-400 line-through decoration-ink-300" : ""}>Fully Furnished</span>
               </div>
             </div>
           </div>
@@ -355,10 +355,10 @@ const PropertyDetailsContent = () => {
       {/* MODALS */}
       {showChatModal && (
         <ModalDialog label="Contact landlord" onClose={() => setShowChatModal(false)}
-          className="m-auto w-[92vw] max-w-lg max-h-[85vh] overflow-hidden rounded-3xl bg-white backdrop:bg-slate-900/60">
+          className="m-auto w-[92vw] max-w-lg max-h-[85vh] overflow-hidden rounded-3xl bg-white backdrop:bg-ink-900/60">
           <div className="relative h-[550px] max-h-[85vh] flex flex-col">
             <button type="button" onClick={() => setShowChatModal(false)} aria-label="Close chat"
-              className="absolute top-3 right-3 z-20 bg-white hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-slate-900 p-2 rounded-full text-slate-700">
+              className="absolute top-3 right-3 z-20 bg-white hover:bg-ink-100 focus-visible:ring-2 focus-visible:ring-ink-900 p-2 rounded-full text-ink-700">
               &times;
             </button>
             <ChatWindow receiverId={property.landlord_id} propertyId={property.id} receiverName="Landlord" />

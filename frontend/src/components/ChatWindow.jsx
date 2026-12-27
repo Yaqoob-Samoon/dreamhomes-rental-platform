@@ -187,11 +187,11 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
 
   if (!token) {
     return (
-      <div className="p-10 bg-[#FAF8F4] rounded-3xl text-center border border-[#E7E2D9]/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-        <div className="w-12 h-12 rounded-full bg-white shadow-sm ring-1 ring-[#EDE9DF] flex items-center justify-center mx-auto mb-4">
-          <MessageSquare className="w-5 h-5 text-[#B5AE9C]" strokeWidth={1.75} />
+      <div className="p-10 bg-[#f7f8f5] rounded-3xl text-center border border-[#dce2d9]/80 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+        <div className="w-12 h-12 rounded-full bg-white shadow-sm ring-1 ring-[#eef0eb] flex items-center justify-center mx-auto mb-4">
+          <MessageSquare className="w-5 h-5 text-[#617066]" strokeWidth={1.75} />
         </div>
-        <p className="text-[#1B1B18] font-medium text-sm tracking-tight">
+        <p className="text-[#1c2c22] font-medium text-sm tracking-tight">
           Log in to message the landlord.
         </p>
       </div>
@@ -201,11 +201,11 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
   const initial = (receiverName || 'L').charAt(0).toUpperCase();
 
   return (
-    <div className="flex flex-col bg-white border border-[#E7E2D9]/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] rounded-[28px] overflow-hidden h-full min-h-0 font-sans">
+    <div className="flex flex-col bg-white border border-[#dce2d9]/80 shadow-[0_8px_30px_rgb(0,0,0,0.06)] rounded-[28px] overflow-hidden h-full min-h-0 font-sans">
       <style>{chatStyles}</style>
 
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-[#1B1B18]/95 backdrop-blur-md text-white px-6 py-4 flex items-center gap-3.5 shrink-0 border-b border-white/[0.06]">
+      <div className="sticky top-0 z-10 bg-[#1c2c22]/95 backdrop-blur-md text-white px-6 py-4 flex items-center gap-3.5 shrink-0 border-b border-white/[0.06]">
         <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#4A7460] to-[#2C4A3B] ring-1 ring-white/10 flex items-center justify-center shrink-0 font-semibold text-[15px] text-white shadow-inner">
           {initial}
         </div>
@@ -229,7 +229,7 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
 
       {/* Messages */}
       <div
-        className="chat-scroll flex-1 px-5 py-5 overflow-y-auto bg-[#FAF8F4] space-y-1"
+        className="chat-scroll flex-1 px-5 py-5 overflow-y-auto bg-[#f7f8f5] space-y-1"
         role="log"
         aria-live="polite"
         aria-label="Message history"
@@ -239,7 +239,7 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
             {[0, 1, 2].map((i) => (
               <div key={i} className={`flex ${i % 2 ? 'justify-end' : 'justify-start'}`}>
                 <div
-                  className={`h-9 rounded-2xl bg-[#E7E2D9]/60 animate-pulse ${
+                  className={`h-9 rounded-2xl bg-[#dce2d9]/60 animate-pulse ${
                     i % 2 ? 'w-40 rounded-tr-md' : 'w-52 rounded-tl-md'
                   }`}
                 />
@@ -250,11 +250,11 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
           <LoadError message="Unable to load message history." onRetry={reconnect} />
         ) : messages.length === 0 ? (
           <div className="text-center h-full flex flex-col items-center justify-center px-6">
-            <div className="w-12 h-12 rounded-full bg-white shadow-[0_4px_16px_rgb(0,0,0,0.05)] ring-1 ring-[#EDE9DF] flex items-center justify-center mb-3">
-              <MessageSquare className="w-5 h-5 text-[#B5AE9C]" strokeWidth={1.5} />
+            <div className="w-12 h-12 rounded-full bg-white shadow-[0_4px_16px_rgb(0,0,0,0.05)] ring-1 ring-[#eef0eb] flex items-center justify-center mb-3">
+              <MessageSquare className="w-5 h-5 text-[#617066]" strokeWidth={1.5} />
             </div>
-            <p className="font-semibold text-[#1B1B18] text-sm tracking-tight">No messages yet</p>
-            <p className="text-[#8C8676] text-[13px] mt-1 leading-relaxed max-w-[220px]">
+            <p className="font-semibold text-[#1c2c22] text-sm tracking-tight">No messages yet</p>
+            <p className="text-[#617066] text-[13px] mt-1 leading-relaxed max-w-[220px]">
               Send a message to reach {receiverName || 'the landlord'} about this listing.
             </p>
           </div>
@@ -268,7 +268,7 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
               <div key={msg.id} className="chat-message-in">
                 {showDayDivider && (
                   <div className="flex items-center justify-center py-3">
-                    <span className="text-[11px] font-medium text-[#B5AE9C] bg-[#FAF8F4] px-2">
+                    <span className="text-[11px] font-medium text-[#617066] bg-[#f7f8f5] px-2">
                       {formatDayLabel(msg.created_at)}
                     </span>
                   </div>
@@ -278,14 +278,14 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
                     className={`group max-w-[75%] px-4 py-2.5 shadow-[0_1px_2px_rgb(0,0,0,0.04)] transition-transform duration-200 motion-reduce:transition-none hover:-translate-y-[1px] ${
                       isMe
                         ? 'bg-gradient-to-br from-[#232320] to-[#161614] text-white rounded-2xl rounded-tr-md'
-                        : 'bg-white border border-[#EDE9DF] text-[#1B1B18] rounded-2xl rounded-tl-md'
+                        : 'bg-white border border-[#eef0eb] text-[#1c2c22] rounded-2xl rounded-tl-md'
                     }`}
                   >
                     <p className="text-[14.5px] leading-relaxed break-words">{msg.message}</p>
 
                     <div
                       className={`flex items-center justify-end gap-1 mt-1 ${
-                        isMe ? 'text-white/40' : 'text-[#B5AE9C]'
+                        isMe ? 'text-white/40' : 'text-[#617066]'
                       }`}
                     >
                       <span className="text-[10.5px] tabular-nums">
@@ -311,7 +311,7 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
       </div>
 
       {/* Input */}
-      <div className="p-3.5 bg-white/90 backdrop-blur-sm border-t border-[#E7E2D9]/80 shrink-0">
+      <div className="p-3.5 bg-white/90 backdrop-blur-sm border-t border-[#dce2d9]/80 shrink-0">
         {sendError && <p role="alert" className="mb-2 text-sm text-red-600">{sendError}</p>}
         <form onSubmit={sendMessage} className="flex gap-2 items-center relative">
           <input
@@ -320,13 +320,13 @@ const Conversation = ({ receiverId, propertyId, receiverName, onRead }) => {
             onChange={(e) => setNewMessage(e.target.value)}
             placeholder="Write a message..."
             aria-label="Message"
-            className="flex-1 bg-[#FAF8F4] text-[#1B1B18] text-sm rounded-full pl-4 pr-12 py-3 border border-[#E7E2D9] placeholder:text-[#B5AE9C] outline-none transition-all duration-200 focus:bg-white focus:border-[#3F6652]/40 focus:ring-4 focus:ring-[#3F6652]/10 focus:shadow-[0_4px_16px_rgb(0,0,0,0.04)]"
+            className="flex-1 bg-[#f7f8f5] text-[#1c2c22] text-sm rounded-full pl-4 pr-12 py-3 border border-[#dce2d9] placeholder:text-[#617066] outline-none transition-all duration-200 focus:bg-white focus:border-[#2c6545]/40 focus:ring-4 focus:ring-[#2c6545]/10 focus:shadow-[0_4px_16px_rgb(0,0,0,0.04)]"
           />
           <button
             type="submit"
             disabled={!newMessage.trim() || connection !== 'connected'}
             aria-label="Send message"
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex justify-center items-center rounded-full text-white transition-all duration-200 motion-reduce:transition-none bg-gradient-to-br from-[#232320] to-[#161614] hover:from-[#3F6652] hover:to-[#2C4A3B] active:scale-90 disabled:bg-none disabled:bg-[#EDE9DF] disabled:text-[#C3BDAC] disabled:cursor-not-allowed shadow-sm disabled:shadow-none"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 flex justify-center items-center rounded-full text-white transition-all duration-200 motion-reduce:transition-none bg-gradient-to-br from-[#232320] to-[#161614] hover:from-[#2c6545] hover:to-[#2C4A3B] active:scale-90 disabled:bg-none disabled:bg-[#eef0eb] disabled:text-[#829083] disabled:cursor-not-allowed shadow-sm disabled:shadow-none"
           >
             <Send className="w-4 h-4" strokeWidth={2} />
           </button>

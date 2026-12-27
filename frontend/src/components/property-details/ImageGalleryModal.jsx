@@ -1,3 +1,4 @@
+import PropertyPhoto from '../PropertyPhoto';
 import ModalDialog from '../ModalDialog';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -53,11 +54,12 @@ const ImageGalleryModal = ({ images, currentIndex, setCurrentIndex, onClose }) =
       )}
 
       {/* Active image — keyed on index so it re-triggers the fade on every change */}
-      <img
+      <PropertyPhoto
+        eager
         key={currentIndex}
         src={images[currentIndex].image_url}
         alt={`Property photo ${currentIndex + 1} of ${images.length}`}
-        className="max-w-full max-h-[78vh] object-contain select-none animate-in fade-in duration-300"
+        className="max-w-full max-h-[75vh] min-h-24 object-contain select-none animate-in fade-in duration-300"
       />
 
       {/* Thumbnail strip */}
@@ -76,10 +78,9 @@ const ImageGalleryModal = ({ images, currentIndex, setCurrentIndex, onClose }) =
                     : 'opacity-50 hover:opacity-80'
                 }`}
               >
-                <img
+                <PropertyPhoto
                   src={img.image_url}
                   alt=""
-                  aria-hidden="true"
                   className="w-full h-full object-cover"
                 />
               </button>

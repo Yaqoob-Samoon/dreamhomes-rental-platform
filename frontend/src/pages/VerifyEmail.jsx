@@ -32,11 +32,11 @@ const VerifyEmail = () => {
 
   return (
     <div className="min-h-[85vh] flex items-center justify-center px-4 font-sans bg-white text-center">
-      <div className="max-w-md w-full bg-[#FAF8F4] border border-[#E7E2D9] rounded-3xl p-8 shadow-sm">
+      <div className="max-w-md w-full bg-[#f7f8f5] border border-[#dce2d9] rounded-3xl p-8 shadow-sm">
         {status === 'loading' && (
           <div className="flex flex-col items-center">
-            <Loader2 className="w-10 h-10 animate-spin text-[#1B1B18] mb-4" />
-            <h2 className="text-xl font-bold text-[#1B1B18]">Verifying your email...</h2>
+            <Loader2 className="w-10 h-10 animate-spin text-[#1c2c22] mb-4" />
+            <h2 className="text-xl font-bold text-[#1c2c22]">Verifying your email...</h2>
           </div>
         )}
         
@@ -45,9 +45,9 @@ const VerifyEmail = () => {
             <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-4">
               <CheckCircle2 className="w-8 h-8" strokeWidth={2} />
             </div>
-            <h2 className="text-2xl font-bold text-[#1B1B18] mb-2">Verified!</h2>
-            <p className="text-[#736E60] mb-6">{message}</p>
-            <Link to="/login" className="w-full bg-[#1B1B18] text-white font-medium py-3 px-4 rounded-xl hover:bg-[#3F6652] transition-colors">
+            <h2 className="text-2xl font-bold text-[#1c2c22] mb-2">Verified!</h2>
+            <p className="text-[#4d5d52] mb-6">{message}</p>
+            <Link to="/login" className="w-full bg-[#1c2c22] text-white font-medium py-3 px-4 rounded-xl hover:bg-[#2c6545] transition-colors">
               Continue to Login
             </Link>
           </div>
@@ -58,9 +58,9 @@ const VerifyEmail = () => {
             <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mb-4">
               <XCircle className="w-8 h-8" strokeWidth={2} />
             </div>
-            <h2 className="text-2xl font-bold text-[#1B1B18] mb-2">Verification Failed</h2>
-            <p className="text-[#736E60] mb-6">{message}</p>
-            <Link to="/login" className="w-full bg-white border border-[#E7E2D9] text-[#1B1B18] font-medium py-3 px-4 rounded-xl hover:bg-slate-50 transition-colors">
+            <h2 className="text-2xl font-bold text-[#1c2c22] mb-2">Verification Failed</h2>
+            <p className="text-[#4d5d52] mb-6">{message}</p>
+            <Link to="/login" className="w-full bg-white border border-[#dce2d9] text-[#1c2c22] font-medium py-3 px-4 rounded-xl hover:bg-ink-50 transition-colors">
               Back to Login
             </Link>
           </div>

@@ -2,60 +2,51 @@
 @import "tailwindcss";
 
 @theme {
-  /* ---- Serif display accent (headlines only, sparingly) ---- */
-  --font-serif: "Fraunces", ui-serif, Georgia, serif;
+  /* DreamHomes — calm, warm-neutral real-estate visual system. */
+  --font-serif: "Fraunces", Georgia, ui-serif, serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: var(--font-sans);
 
-  /* ---- Brand accent (teal) ---- */
-  --color-brand-50:  #f0fdfa;
-  --color-brand-100: #ccfbf1;
-  --color-brand-200: #99f6e4;
-  --color-brand-300: #5eead4;
-  --color-brand-400: #2dd4bf;
-  --color-brand-500: #14b8a6;
-  --color-brand-600: #0d9488;
-  --color-brand-700: #0f766e;
-  --color-brand-800: #115e59;
-  --color-brand-900: #134e4a;
+  --color-brand-50: #edf5ee;
+  --color-brand-100: #dcebdc;
+  --color-brand-200: #c1ddc3;
+  --color-brand-300: #9bc6a1;
+  --color-brand-400: #75ae83;
+  --color-brand-500: #4d9263;
+  --color-brand-600: #397950;
+  --color-brand-700: #2c6545;
+  --color-brand-800: #25513a;
+  --color-brand-900: #1d3f2f;
+  --color-brand-950: #152d23;
 
-  /* ---- Ink / neutral scale (cool slate, not default gray) ---- */
-  --color-ink-50:  #f8fafc;
-  --color-ink-100: #f1f5f9;
-  --color-ink-200: #e2e8f0;
-  --color-ink-300: #cbd5e1;
-  --color-ink-400: #94a3b8;
-  --color-ink-500: #64748b;
-  --color-ink-600: #475569;
-  --color-ink-700: #334155;
-  --color-ink-800: #1e293b;
-  --color-ink-900: #0f172a;
-  --color-ink-950: #020617;
+  --color-ink-50: #f7f8f5;
+  --color-ink-100: #eef0eb;
+  --color-ink-200: #dce2d9;
+  --color-ink-300: #bcc7bd;
+  --color-ink-400: #829083;
+  --color-ink-500: #617066;
+  --color-ink-600: #4d5d52;
+  --color-ink-700: #36473b;
+  --color-ink-800: #26362c;
+  --color-ink-900: #1c2c22;
+  --color-ink-950: #122018;
+  --color-canvas: #f7f8f3;
 
-  /* ---- Warm off-white page background ---- */
-  --color-canvas: #faf9f7;
-
-  /* ---- Semantic ---- */
-  --color-success-50:  #f0fdf4;
+  --color-success-50: #f0fdf4;
   --color-success-500: #22c55e;
   --color-success-600: #16a34a;
-  --color-danger-50:   #fef2f2;
-  --color-danger-500:  #ef4444;
-  --color-danger-600:  #dc2626;
-  --color-warning-50:  #fffbeb;
+  --color-danger-50: #fef2f2;
+  --color-danger-500: #ef4444;
+  --color-danger-600: #dc2626;
+  --color-warning-50: #fffbeb;
   --color-warning-500: #f59e0b;
 
-  /* ---- Typography ---- */
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-
-  /* ---- Radii (rounder = more premium, used consistently) ---- */
-  --radius-xl: 0.875rem;
-  --radius-2xl: 1.25rem;
-  --radius-3xl: 1.75rem;
-
-  /* ---- Shadows tuned softer/warmer than Tailwind defaults ---- */
-  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
-  --shadow-card-hover: 0 12px 24px -8px rgb(15 23 42 / 0.12), 0 4px 8px -4px rgb(15 23 42 / 0.06);
-  --shadow-popover: 0 8px 30px -6px rgb(15 23 42 / 0.15);
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
+  --shadow-card: 0 1px 3px rgb(21 45 35 / 0.05);
+  --shadow-card-hover: 0 10px 24px -10px rgb(21 45 35 / 0.18);
+  --shadow-popover: 0 12px 32px -8px rgb(21 45 35 / 0.17);
 }
 
 html {
@@ -109,4 +100,103 @@ body {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+
+/* Shared primitives, deliberately small and reusable across public and private pages. */
+.dh-page-header {
+  padding: 1.5rem 0 0.25rem;
+}
+.dh-page-title {
+  font-size: clamp(1.8rem, 3.4vw, 2.55rem);
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  color: var(--color-ink-900);
+}
+.dh-panel, .dh-listing-card {
+  background: white;
+  border: 1px solid var(--color-ink-200);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-card);
+}
+.dh-listing-card {
+  min-width: 0;
+  height: 100%;
+  transition: box-shadow 160ms, border-color 160ms;
+}
+.dh-listing-card:hover {
+  border-color: var(--color-brand-300);
+  box-shadow: var(--shadow-card-hover);
+}
+.dh-photo-placeholder {
+  background: var(--color-ink-100);
+  color: var(--color-ink-600);
+}
+.dh-search-panel {
+  padding: 1rem;
+  background: white;
+  border-radius: 1rem;
+  color: var(--color-ink-900);
+}
+.dh-field-label {
+  display: block;
+  min-width: 0;
+  font-size: .75rem;
+  line-height: 1.4;
+  font-weight: 650;
+  color: var(--color-ink-700);
+}
+.dh-field-label > .dh-field {
+  margin-top: .5rem;
+}
+.dh-field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.85rem;
+  border: 1px solid var(--color-ink-200);
+  border-radius: .65rem;
+  background: var(--color-ink-50);
+  padding: .65rem .8rem;
+  font-size: .875rem;
+  font-weight: 400;
+  color: var(--color-ink-900);
+}
+.dh-field::placeholder {
+  color: var(--color-ink-500);
+}
+.dh-primary, .dh-secondary {
+  display: inline-flex;
+  min-height: 2.85rem;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  border-radius: .65rem;
+  padding: .65rem 1rem;
+  font-size: .875rem;
+  font-weight: 650;
+  transition: background-color 150ms, border-color 150ms;
+}
+.dh-primary {
+  border: 1px solid var(--color-brand-700);
+  background: var(--color-brand-700);
+  color: white;
+}
+.dh-primary:hover {
+  background: var(--color-brand-800);
+  border-color: var(--color-brand-800);
+}
+.dh-secondary {
+  background: white;
+  border: 1px solid var(--color-ink-200);
+  color: var(--color-brand-800);
+}
+.dh-secondary:hover {
+  background: var(--color-brand-50);
+  border-color: var(--color-brand-300);
+}
+.dh-primary:disabled, .dh-secondary:disabled {
+  opacity: .55;
+  cursor: not-allowed;
 }

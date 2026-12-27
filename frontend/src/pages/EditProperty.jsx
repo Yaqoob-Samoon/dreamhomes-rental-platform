@@ -141,9 +141,9 @@ const EditProperty = () => {
   };
 
   // Premium UI Classes
-  const inputClass = "w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder-slate-400 text-[15px] focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-slate-900 transition-all";
-  const labelClass = "block text-slate-900 text-[15px] font-semibold mb-2";
-  const sectionClass = "flex flex-col md:flex-row gap-8 py-10 border-b border-slate-200 last:border-0";
+  const inputClass = "w-full px-4 py-3 bg-ink-50 border border-ink-200 rounded-xl text-ink-900 placeholder-ink-400 text-[15px] focus:bg-white focus:outline-none focus:ring-2 focus:ring-ink-900 focus:border-ink-900 transition-all";
+  const labelClass = "block text-ink-900 text-[15px] font-semibold mb-2";
+  const sectionClass = "flex flex-col md:flex-row gap-8 py-10 border-b border-ink-200 last:border-0";
   const sectionHeaderClass = "md:w-1/3 shrink-0";
   const sectionBodyClass = "md:w-2/3 space-y-6";
 
@@ -165,12 +165,12 @@ const EditProperty = () => {
       
       {/* Header */}
       <div className="flex items-center gap-4 mb-8">
-        <Link to="/dashboard" className="p-2 -ml-2 rounded-full hover:bg-slate-100 transition-colors">
-          <ArrowLeft className="w-5 h-5 text-slate-600" strokeWidth={2} />
+        <Link to="/dashboard" className="p-2 -ml-2 rounded-full hover:bg-ink-100 transition-colors">
+          <ArrowLeft className="w-5 h-5 text-ink-600" strokeWidth={2} />
         </Link>
         <div>
-          <h1 className="text-3xl font-semibold text-slate-900 tracking-tight">Edit listing</h1>
-          <p className="text-slate-500 mt-1 text-sm">Changing details or photos rejects pending applications. Published listings return to moderation. Corrected rejected or expired listings become drafts and must be submitted again.</p>
+          <h1 className="text-3xl font-semibold text-ink-900 tracking-tight">Edit listing</h1>
+          <p className="text-ink-500 mt-1 text-sm">Changing details or photos rejects pending applications. Published listings return to moderation. Corrected rejected or expired listings become drafts and must be submitted again.</p>
         </div>
       </div>
 
@@ -181,16 +181,16 @@ const EditProperty = () => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden px-6 sm:px-10">
+      <form onSubmit={handleSubmit} className="bg-white rounded-3xl border border-ink-200 shadow-sm overflow-hidden px-6 sm:px-10">
         
         {/* === SECTION 1: Photos === */}
         <div className={sectionClass}>
           <div className={sectionHeaderClass}>
             <div className="flex items-center gap-2 mb-2">
-              <ImageIcon className="w-5 h-5 text-slate-400" />
-              <h2 className="text-lg font-semibold text-slate-900">Photos</h2>
+              <ImageIcon className="w-5 h-5 text-ink-400" />
+              <h2 className="text-lg font-semibold text-ink-900">Photos</h2>
             </div>
-            <p className="text-slate-500 text-sm leading-relaxed">High-quality photos make your listing stand out. You can add, remove, or update them here.</p>
+            <p className="text-ink-500 text-sm leading-relaxed">High-quality photos make your listing stand out. You can add, remove, or update them here.</p>
           </div>
           
           <div className={sectionBodyClass}>
@@ -198,12 +198,12 @@ const EditProperty = () => {
             {existingImages.length > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {existingImages.map((img) => (
-                  <div key={img.id} className="relative group rounded-xl overflow-hidden aspect-[4/3] border border-slate-200 shadow-sm bg-slate-50">
+                  <div key={img.id} className="relative group rounded-xl overflow-hidden aspect-[4/3] border border-ink-200 shadow-sm bg-ink-50">
                     <img src={img.image_url} alt="Property" className="w-full h-full object-cover" />
                     <button 
                       type="button" 
                       disabled={isSubmitting} onClick={() => handleDeleteExistingImage(img.id)}
-                      className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 transition-colors flex items-center justify-center"
+                      className="absolute inset-0 bg-ink-900/0 group-hover:bg-ink-900/40 transition-colors flex items-center justify-center"
                       aria-label="Delete image"
                     >
                       <span className="bg-white text-red-600 p-2.5 rounded-full opacity-0 group-hover:opacity-100 transition-all transform scale-90 group-hover:scale-100 shadow-lg hover:bg-red-50">
@@ -216,26 +216,26 @@ const EditProperty = () => {
             )}
 
             {/* Upload Zone */}
-            <div className="border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 rounded-2xl p-8 text-center transition-colors group cursor-pointer relative">
+            <div className="border-2 border-dashed border-ink-300 bg-ink-50 hover:bg-ink-100 rounded-2xl p-8 text-center transition-colors group cursor-pointer relative">
               <input type="file" aria-label="Upload property images" multiple accept="image/*" onChange={handleImageSelect} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" id="image-upload" />
               <div className="flex flex-col items-center pointer-events-none">
                 <div className="w-12 h-12 rounded-full bg-white shadow-sm flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
-                  <UploadCloud className="w-5 h-5 text-slate-700" strokeWidth={1.75} />
+                  <UploadCloud className="w-5 h-5 text-ink-700" strokeWidth={1.75} />
                 </div>
-                <span className="text-[15px] font-semibold text-slate-900">Drag your photos here or click to browse</span>
-                <span className="text-sm text-slate-500 mt-1">PNG, JPG up to 5MB</span>
+                <span className="text-[15px] font-semibold text-ink-900">Drag your photos here or click to browse</span>
+                <span className="text-sm text-ink-500 mt-1">PNG, JPG up to 5MB</span>
               </div>
             </div>
 
             {/* Preview of New Images */}
             {imagePreviewUrls.length > 0 && (
-              <div className="mt-4 pt-4 border-t border-slate-100">
-                <h3 className="text-sm font-semibold text-slate-900 mb-3">Pending uploads ({imagePreviewUrls.length})</h3>
+              <div className="mt-4 pt-4 border-t border-ink-100">
+                <h3 className="text-sm font-semibold text-ink-900 mb-3">Pending uploads ({imagePreviewUrls.length})</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {imagePreviewUrls.map((url, index) => (
-                    <div key={index} className="relative aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 shadow-sm">
+                    <div key={index} className="relative aspect-[4/3] rounded-xl overflow-hidden border border-ink-200 shadow-sm">
                       <img src={url} alt={`Preview ${index}`} className="w-full h-full object-cover" />
-                      <button type="button" onClick={() => removeNewImage(index)} className="absolute top-2 right-2 bg-slate-900/70 backdrop-blur-md text-white p-1.5 rounded-full hover:bg-red-600 transition-colors">
+                      <button type="button" onClick={() => removeNewImage(index)} className="absolute top-2 right-2 bg-ink-900/70 backdrop-blur-md text-white p-1.5 rounded-full hover:bg-red-600 transition-colors">
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -250,10 +250,10 @@ const EditProperty = () => {
         <div className={sectionClass}>
           <div className={sectionHeaderClass}>
             <div className="flex items-center gap-2 mb-2">
-              <HomeIcon className="w-5 h-5 text-slate-400" />
-              <h2 className="text-lg font-semibold text-slate-900">Basics</h2>
+              <HomeIcon className="w-5 h-5 text-ink-400" />
+              <h2 className="text-lg font-semibold text-ink-900">Basics</h2>
             </div>
-            <p className="text-slate-500 text-sm leading-relaxed">The core details that tenants see first in search results.</p>
+            <p className="text-ink-500 text-sm leading-relaxed">The core details that tenants see first in search results.</p>
           </div>
           
           <div className={sectionBodyClass}>
@@ -275,7 +275,7 @@ const EditProperty = () => {
               <div>
                 <label htmlFor="edit-rent" className={labelClass}>Monthly Rent</label>
                 <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium text-[15px]">PKR</span>
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-ink-400 font-medium text-[15px]">PKR</span>
                   <input type="number" id="edit-rent" name="rent" value={formData.rent} onChange={handleChange} required min="0" className={`${inputClass} pl-14`} />
                 </div>
               </div>
@@ -287,10 +287,10 @@ const EditProperty = () => {
         <div className={sectionClass}>
           <div className={sectionHeaderClass}>
             <div className="flex items-center gap-2 mb-2">
-              <MapPin className="w-5 h-5 text-slate-400" />
-              <h2 className="text-lg font-semibold text-slate-900">Location</h2>
+              <MapPin className="w-5 h-5 text-ink-400" />
+              <h2 className="text-lg font-semibold text-ink-900">Location</h2>
             </div>
-            <p className="text-slate-500 text-sm leading-relaxed">Where is this property situated? Be specific to attract local tenants.</p>
+            <p className="text-ink-500 text-sm leading-relaxed">Where is this property situated? Be specific to attract local tenants.</p>
           </div>
           
           <div className={sectionBodyClass}>
@@ -311,10 +311,10 @@ const EditProperty = () => {
         <div className={sectionClass}>
           <div className={sectionHeaderClass}>
             <div className="flex items-center gap-2 mb-2">
-              <List className="w-5 h-5 text-slate-400" />
-              <h2 className="text-lg font-semibold text-slate-900">Features</h2>
+              <List className="w-5 h-5 text-ink-400" />
+              <h2 className="text-lg font-semibold text-ink-900">Features</h2>
             </div>
-            <p className="text-slate-500 text-sm leading-relaxed">Describe the specifics, capacity, and extra amenities offered.</p>
+            <p className="text-ink-500 text-sm leading-relaxed">Describe the specifics, capacity, and extra amenities offered.</p>
           </div>
           
           <div className={sectionBodyClass}>
@@ -334,23 +334,23 @@ const EditProperty = () => {
             </div>
 
             {/* Custom iOS-style Toggles */}
-            <div className="flex flex-col sm:flex-row gap-6 p-5 bg-slate-50 border border-slate-200 rounded-2xl mb-8">
+            <div className="flex flex-col sm:flex-row gap-6 p-5 bg-ink-50 border border-ink-200 rounded-2xl mb-8">
               <label className="flex items-center cursor-pointer group">
                 <div className="relative">
                   <input type="checkbox" name="parking" checked={formData.parking} onChange={handleChange} className="sr-only" />
-                  <div className={`block w-12 h-7 rounded-full transition-colors duration-300 ease-in-out ${formData.parking ? 'bg-slate-900' : 'bg-slate-300 group-hover:bg-slate-400'}`}></div>
+                  <div className={`block w-12 h-7 rounded-full transition-colors duration-300 ease-in-out ${formData.parking ? 'bg-ink-900' : 'bg-ink-300 group-hover:bg-ink-400'}`}></div>
                   <div className={`absolute left-1 top-1 bg-white w-5 h-5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${formData.parking ? 'transform translate-x-5' : ''}`}></div>
                 </div>
-                <span className="ml-3 text-slate-700 font-medium text-[15px]">Dedicated Parking</span>
+                <span className="ml-3 text-ink-700 font-medium text-[15px]">Dedicated Parking</span>
               </label>
               
               <label className="flex items-center cursor-pointer group">
                 <div className="relative">
                   <input type="checkbox" name="furnished" checked={formData.furnished} onChange={handleChange} className="sr-only" />
-                  <div className={`block w-12 h-7 rounded-full transition-colors duration-300 ease-in-out ${formData.furnished ? 'bg-slate-900' : 'bg-slate-300 group-hover:bg-slate-400'}`}></div>
+                  <div className={`block w-12 h-7 rounded-full transition-colors duration-300 ease-in-out ${formData.furnished ? 'bg-ink-900' : 'bg-ink-300 group-hover:bg-ink-400'}`}></div>
                   <div className={`absolute left-1 top-1 bg-white w-5 h-5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${formData.furnished ? 'transform translate-x-5' : ''}`}></div>
                 </div>
-                <span className="ml-3 text-slate-700 font-medium text-[15px]">Fully Furnished</span>
+                <span className="ml-3 text-ink-700 font-medium text-[15px]">Fully Furnished</span>
               </label>
             </div>
 
@@ -370,14 +370,14 @@ const EditProperty = () => {
         </div>
 
         {/* Submit Footer */}
-        <div className="py-8 flex justify-end items-center gap-4 bg-white sticky bottom-0 border-t border-slate-100 mt-4 -mx-6 sm:-mx-10 px-6 sm:px-10">
-          <Link to="/dashboard" className="px-6 py-3 text-[15px] font-semibold text-slate-600 hover:text-slate-900 transition-colors">
+        <div className="py-8 flex justify-end items-center gap-4 bg-white sticky bottom-0 border-t border-ink-100 mt-4 -mx-6 sm:-mx-10 px-6 sm:px-10">
+          <Link to="/dashboard" className="px-6 py-3 text-[15px] font-semibold text-ink-600 hover:text-ink-900 transition-colors">
             Cancel
           </Link>
           <button 
             type="submit" 
             disabled={isSubmitting} 
-            className="bg-slate-900 text-white font-semibold text-[15px] py-3.5 px-8 rounded-xl hover:bg-slate-800 transition-colors shadow-sm active:scale-[0.98] flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
+            className="bg-ink-900 text-white font-semibold text-[15px] py-3.5 px-8 rounded-xl hover:bg-ink-800 transition-colors shadow-sm active:scale-[0.98] flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
           >
             {isSubmitting ? (
               <>

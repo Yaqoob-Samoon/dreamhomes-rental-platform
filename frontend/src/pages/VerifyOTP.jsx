@@ -97,16 +97,16 @@ const VerifyOTP = () => {
 
   return (
     <div className="min-h-[85vh] flex items-center justify-center px-4 font-sans bg-white">
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-[0_10px_40px_rgb(0,0,0,0.06)] border border-[#E7E2D9] p-8 sm:p-10 text-center relative overflow-hidden">
+      <div className="w-full max-w-md bg-white rounded-3xl shadow-[0_10px_40px_rgb(0,0,0,0.06)] border border-[#dce2d9] p-8 sm:p-10 text-center relative overflow-hidden">
         
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#FAF8F4] text-[#1B1B18] mb-6 border border-[#E7E2D9]">
+        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#f7f8f5] text-[#1c2c22] mb-6 border border-[#dce2d9]">
           <ShieldCheck className="w-8 h-8" strokeWidth={1.5} />
         </div>
         
-        <h2 className="text-2xl font-bold text-[#1B1B18] mb-2">Verify your email</h2>
-        <p className="text-[#736E60] text-sm mb-8">
+        <h2 className="text-2xl font-bold text-[#1c2c22] mb-2">Verify your email</h2>
+        <p className="text-[#4d5d52] text-sm mb-8">
           We've sent a 6-digit verification code to <br/>
-          <span className="font-semibold text-[#1B1B18]">{email}</span>
+          <span className="font-semibold text-[#1c2c22]">{email}</span>
         </p>
 
         {error && <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm mb-6 border border-red-100 font-medium">{error}</div>}
@@ -125,19 +125,19 @@ const VerifyOTP = () => {
                 value={data}
                 onChange={e => handleChange(e.target, index)}
                 onKeyDown={e => handleKeyDown(e, index)}
-                className="w-10 h-12 sm:w-12 sm:h-14 text-center text-xl font-bold bg-[#FAF8F4] border border-[#E7E2D9] rounded-xl text-[#1B1B18] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B1B18] transition-all"
+                className="w-10 h-12 sm:w-12 sm:h-14 text-center text-xl font-bold bg-[#f7f8f5] border border-[#dce2d9] rounded-xl text-[#1c2c22] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1c2c22] transition-all"
               />
             ))}
           </div>
 
-          <button type="submit" disabled={verified || action.disabled || resend.loading} className="w-full bg-[#1B1B18] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#3F6652] transition-all shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60 mb-6">
+          <button type="submit" disabled={verified || action.disabled || resend.loading} className="w-full bg-[#1c2c22] text-white font-medium py-3.5 px-4 rounded-xl hover:bg-[#2c6545] transition-all shadow-sm flex items-center justify-center gap-2 text-sm disabled:opacity-60 mb-6">
             {action.remaining ? `Try again in ${action.remaining}s` : action.loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Verify Account'}
           </button>
         </form>
 
-        <p className="text-sm text-[#736E60]">
+        <p className="text-sm text-[#4d5d52]">
           Didn't receive the code?{' '}
-          <button onClick={handleResend} disabled={verified || action.loading || resend.disabled} className="text-[#1B1B18] font-semibold underline hover:text-[#3F6652] disabled:opacity-50 inline-flex items-center gap-1">
+          <button onClick={handleResend} disabled={verified || action.loading || resend.disabled} className="text-[#1c2c22] font-semibold underline hover:text-[#2c6545] disabled:opacity-50 inline-flex items-center gap-1">
             {resend.loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
             {resend.remaining ? `Resend in ${resend.remaining}s` : 'Resend'}
           </button>
